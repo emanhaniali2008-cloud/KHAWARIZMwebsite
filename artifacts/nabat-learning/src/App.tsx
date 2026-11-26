@@ -1,29 +1,29 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Atom, Award, BookOpen, Bookmark,
-  Check, ChevronLeft, CircleHelp, Flame, FlaskConical, GraduationCap,
-  Heart, Home, Leaf, LockKeyhole, Map, MoreHorizontal, Play,
-  Send, Sparkles, Trophy, Volume2, X, Zap, type LucideIcon,
+  Atom, Award, BookOpen, Bookmark, ChevronLeft, CircleHelp, Edit3, Heart, Library,
+  MessageSquare, MoreHorizontal, Play, Plus, Send, Sparkles, User,
+  Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
 
 const navigation: { label: string; route: string; icon: LucideIcon; key: string }[] = [
-  { label: 'الرئيسية', route: '/', icon: Home, key: 'home' },
-  { label: 'المسار', route: '/', icon: Map, key: 'map' },
-  { label: 'مقاطع', route: '/reels', icon: Play, key: 'reels' },
-  { label: 'المعلّم الذكي', route: '/tutor', icon: Sparkles, key: 'tutor' },
-  { label: 'ملفي', route: '/profile', icon: GraduationCap, key: 'profile' },
+  { label: 'المكتبة', route: '/', icon: Library, key: 'library' },
+  { label: 'المساعد', route: '/tutor', icon: MessageSquare, key: 'tutor' },
+  { label: 'السبورة', route: '/whiteboard', icon: Edit3, key: 'whiteboard' },
+  { label: 'ملفي', route: '/profile', icon: User, key: 'profile' },
+];
+
+const subjects = [
+  { id: 'math', name: 'الرياضيات', detail: 'الأرقام والأشكال والأنماط', icon: Atom, lessons: '٨ دروس' },
+  { id: 'arabic', name: 'العربي', detail: 'القراءة واللغة والتعبير', icon: BookOpen, lessons: '٦ دروس' },
 ];
 
 const lessonData = [
-  { title: 'مدخل إلى العلوم', detail: 'تعرّف على طريقة طرح الأسئلة العلمية', icon: Leaf, state: 'done', time: '٨ دقائق', position: '1' },
-  { title: 'رحلة داخل الخلية', detail: 'اكتشف أجزاء الخلية ووظائفها', icon: Atom, state: 'current', time: '١٢ دقيقة', position: '2' },
-  { title: 'الطاقة من حولنا', detail: 'أشكال الطاقة وتحولاتها', icon: Zap, state: 'done', time: '١٠ دقائق', position: '3' },
-  { title: 'مختبر الطبيعة', detail: 'تجارب بسيطة من عالم النباتات', icon: FlaskConical, state: 'locked', time: '١٥ دقيقة', position: '4' },
-  { title: 'اختبار الوحدة', detail: 'راجع ما تعلمته في هذه الوحدة', icon: Trophy, state: 'locked', time: '٥ أسئلة', position: '5' },
+  { title: 'الدرس الأول', detail: 'ابدأ رحلتك مع أساسيات المادة', time: '١٢ دقيقة', position: '1' },
+  { title: 'الدرس الثاني', detail: 'اكتشف فكرة جديدة خطوة بخطوة', time: '١٥ دقيقة', position: '2' },
 ];
 
 function Brand() {
@@ -35,17 +35,14 @@ function Brand() {
 
 function BottomNav() {
   const location = useLocation();
-  const [mapTab, setMapTab] = useState<'home' | 'map'>('home');
-  const active = location.pathname === '/' ? mapTab : location.pathname.slice(1);
-  useEffect(() => {
-    if (location.pathname !== '/') setMapTab('home');
-  }, [location.pathname]);
+  const active = location.pathname === '/' || location.pathname.startsWith('/map/')
+    ? 'library'
+    : location.pathname.slice(1);
   return <nav className="bottom-nav" aria-label="التنقل الرئيسي" dir="rtl">
     {navigation.map(({ label, route, icon: Icon, key }) => (
       <Link
         key={key}
         to={route}
-        onClick={() => key === 'home' || key === 'map' ? setMapTab(key) : undefined}
         className={`nav-item ${active === key ? 'active' : ''}`}
         aria-current={active === key ? 'page' : undefined}
       >
@@ -62,24 +59,45 @@ function ScreenHeader({ showBell = true }: { showBell?: boolean }) {
   </header>;
 }
 
+function LibraryScreen() {
+  return <main className="screen" dir="rtl">
+    <ScreenHeader />
+    <div className="page-wrap library-page">
+      <div className="eyebrow">مساحة تعلّمك</div>
+      <h1 className="page-title">مرحباً بك في خوارزم</h1>
+      <p className="welcome-copy">اختر مادة وابدأ رحلة تعلّم جديدة.</p>
+      <section className="subject-grid" aria-label="المواد الدراسية">
+        {subjects.map(({ id, name, detail, icon: Icon, lessons }) => (
+          <Link className="subject-card" to={`/map/${id}`} key={id}>
+            <span className="subject-icon"><Icon size={23} /></span>
+            <span className="subject-card-copy"><strong>{name}</strong><small>{detail}</small><small>{lessons}</small></span>
+            <ChevronLeft size={18} className="subject-arrow" />
+          </Link>
+        ))}
+        <button className="subject-card add-subject-card" onClick={() => window.alert('قريباً: رفع ملف المنهج')}>
+          <span className="subject-icon"><Plus size={22} /></span>
+          <span className="subject-card-copy"><strong>إضافة مادة جديدة</strong><small>أضف منهجاً إلى مكتبتك</small></span>
+        </button>
+      </section>
+    </div>
+    <BottomNav />
+  </main>;
+}
+
 function MapScreen() {
-  const [course, setCourse] = useState('العلوم');
-  const [selected, setSelected] = useState<(typeof lessonData)[number] | null>(null);
+  const { subjectId = 'math' } = useParams();
+  const subject = subjects.find((item) => item.id === subjectId) ?? subjects[0];
+  const navigate = useNavigate();
+  const location = useLocation();
   return <main className="screen" dir="rtl">
     <ScreenHeader />
     <div className="page-wrap">
       <div className="welcome-row">
-        <div><div className="eyebrow">الأحد، ٢٦ مايو</div><h1 className="page-title">أهلاً يا سارة</h1><p className="welcome-copy">خطوة صغيرة اليوم، نمو كبير غداً.</p></div>
-        <div className="streak-pill"><Flame size={15} fill="currentColor" /> ٤ أيام</div>
+        <div><div className="eyebrow">مكتبتك التعليمية</div><h1 className="page-title">مسار {subject.name}</h1><p className="welcome-copy">تابع دروسك خطوة بخطوة.</p></div>
       </div>
-      <div className="course-strip" role="tablist" aria-label="المواد">
-        {['العلوم', 'الرياضيات', 'اللغة العربية', 'الإنجليزية'].map((item) =>
-          <button key={item} className={`course-chip ${course === item ? 'active' : ''}`} onClick={() => setCourse(item)} role="tab" aria-selected={course === item}>{item}</button>
-        )}
-      </div>
-      <section className="journey-card" aria-label={`مسار مادة ${course}`}>
+      <section className="journey-card" aria-label={`مسار مادة ${subject.name}`}>
         <div className="journey-head">
-          <div><strong>رحلتي التعليمية</strong><span>الوحدة الأولى · {course}</span></div>
+          <div><strong>رحلتي التعليمية</strong><span>المسار الأول · {subject.name}</span></div>
           <div className="progress-ring" aria-label="٣٧ بالمئة مكتمل"><b>٣٧٪</b></div>
         </div>
         <div className="map-landscape">
@@ -88,31 +106,21 @@ function MapScreen() {
             <path className="path-edge" d="M92 340 C80 292 198 302 238 257 C280 209 139 208 114 166 C87 120 215 121 235 84 C251 54 178 34 126 16" />
             <path d="M92 340 C80 292 198 302 238 257 C280 209 139 208 114 166 C87 120 215 121 235 84 C251 54 178 34 126 16" />
           </svg>
-          {lessonData.map(({ title, detail, icon: Icon, state, time, position }) => (
+          {lessonData.map(({ title, time, position }, index) => (
             <div key={title}>
-              <button className={`map-node map-position-${position} ${state}`} onClick={() => setSelected({ title, detail, icon: Icon, state, time, position })} aria-label={`درس: ${title}`}>
-                {state === 'done' ? <Check /> : state === 'locked' ? <LockKeyhole /> : <Icon />}
+              <button className={`map-node map-position-${position} ${index === 0 ? 'done' : 'current'}`} onClick={() => navigate('/reels', { state: { from: location.pathname } })} aria-label={`فتح ${title}`}>
+                <BookOpen />
               </button>
-              <div className={`node-label map-label-${position}`}>{title}<small>{state === 'done' ? 'أُنجزت' : state === 'locked' ? 'درس قادم' : `ابدأ الآن · ${time}`}</small></div>
+              <div className={`node-label map-label-${position}`}>{title}<small>{time}</small></div>
             </div>
           ))}
+          <div className="add-lesson-node">
+            <button className="map-node map-position-add add-node" onClick={() => window.alert('قريباً: إضافة درس جديد')} aria-label="إضافة درس جديد"><Plus /></button>
+            <div className="node-label map-label-add">إضافة درس</div>
+          </div>
         </div>
       </section>
-      <button className="continue-card" onClick={() => setSelected(lessonData[1])} dir="rtl">
-        <span className="continue-icon"><BookOpen size={21} /></span>
-        <span className="continue-info"><strong>تابعي من حيث وصلتِ</strong><span>رحلة داخل الخلية · ١٢ دقيقة</span></span>
-        <span className="continue-arrow"><ChevronLeft size={19} /></span>
-      </button>
     </div>
-    {selected && <div className="modal-backdrop" role="presentation" onClick={() => setSelected(null)}>
-      <section className="lesson-modal" role="dialog" aria-modal="true" aria-label={selected.title} onClick={(event) => event.stopPropagation()} dir="rtl">
-        <button className="modal-close" onClick={() => setSelected(null)} aria-label="إغلاق"><X size={18} /></button>
-        <div className="modal-symbol"><selected.icon size={24} /></div>
-        <div className="eyebrow">{selected.state === 'done' ? 'أحسنتِ، أنجزتِ هذا الدرس' : selected.state === 'locked' ? 'يفتح بعد إكمال الدرس السابق' : 'الخطوة التالية في رحلتك'}</div>
-        <h2>{selected.title}</h2><p>{selected.detail}</p>
-        <button className="modal-primary" onClick={() => setSelected(null)} disabled={selected.state === 'locked'}>{selected.state === 'locked' ? 'غير متاح الآن' : selected.state === 'done' ? 'مراجعة الدرس' : 'ابدئي التعلّم'}<ArrowLeft size={17} /></button>
-      </section>
-    </div>}
     <BottomNav />
   </main>;
 }
@@ -121,9 +129,13 @@ function ReelsScreen() {
   const [liked, setLiked] = useState(false);
   const [saved, setSaved] = useState(false);
   const [playing, setPlaying] = useState(true);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo = (location.state as { from?: string } | null)?.from ?? '/map/math';
   return <main className="reels-screen" dir="rtl">
     <div className="reel-art" aria-hidden="true"><div className="reel-orbit" /><div className="reel-core" /></div>
     <div className="reel-top"><button className="icon-button" aria-label="الصوت"><Volume2 size={19} /></button><div className="brand"><img src={logo} alt="" className="brand-mark" /><span className="brand-name">لحظة تعلّم</span></div></div>
+    <button className="reel-close" aria-label="إغلاق والعودة للمسار" onClick={() => navigate(returnTo)}><X size={20} /></button>
     <button className="reel-center-play" aria-label={playing ? 'إيقاف المقطع' : 'تشغيل المقطع'} onClick={() => setPlaying(!playing)}>{playing ? null : <Play size={23} fill="currentColor" />}</button>
     <aside className="reel-actions">
       <button className={`reel-action ${liked ? 'selected' : ''}`} onClick={() => setLiked(!liked)} aria-label={liked ? 'إزالة الإعجاب' : 'إعجاب'}><Heart fill={liked ? 'currentColor' : 'none'} /><span>{liked ? '١٫٣ ألف' : '١٫٢ ألف'}</span></button>
@@ -132,7 +144,6 @@ function ReelsScreen() {
     </aside>
     <div className="reel-content"><span className="reel-tag">علوم · ٤٥ ثانية</span><h1>لماذا تضيء النجوم؟</h1><p>في قلب كل نجم، حكاية طاقة تبدأ من ذرات صغيرة… اكتشفي كيف يولد الضوء.</p><div style={{ marginTop: 12, fontSize: 11, color: '#e6dfce' }}>نَبَات للعلوم · #فضول_علمي</div></div>
     <div className="reel-progress" aria-label="تقدم المقطع"><span /></div>
-    <BottomNav />
   </main>;
 }
 
@@ -178,6 +189,21 @@ function TutorScreen() {
   </main>;
 }
 
+function WhiteboardScreen() {
+  const [notes, setNotes] = useState('');
+  return <main className="screen" dir="rtl">
+    <ScreenHeader showBell={false} />
+    <div className="page-wrap whiteboard-page">
+      <div className="eyebrow">مساحة أفكارك</div>
+      <h1 className="page-title">السبورة</h1>
+      <p className="welcome-copy">دوّن ملاحظاتك وأفكارك هنا.</p>
+      <textarea className="whiteboard-notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="اكتب ملاحظاتك هنا..." aria-label="ملاحظات السبورة" />
+      <button className="whiteboard-save" onClick={() => window.alert('تم الحفظ بنجاح (تجريبي)')}>حفظ</button>
+    </div>
+    <BottomNav />
+  </main>;
+}
+
 function ProfileScreen() {
   return <main className="screen" dir="rtl">
     <ScreenHeader showBell={false} />
@@ -213,9 +239,11 @@ function App() {
   return <BrowserRouter>
     <div className="app-shell">
       <Routes>
-        <Route path="/" element={<MapScreen />} />
+        <Route path="/" element={<LibraryScreen />} />
+        <Route path="/map/:subjectId" element={<MapScreen />} />
         <Route path="/reels" element={<ReelsScreen />} />
         <Route path="/tutor" element={<TutorScreen />} />
+        <Route path="/whiteboard" element={<WhiteboardScreen />} />
         <Route path="/profile" element={<ProfileScreen />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
