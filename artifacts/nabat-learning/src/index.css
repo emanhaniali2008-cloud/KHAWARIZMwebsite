@@ -19,12 +19,12 @@
   --color-muted-foreground: hsl(var(--muted-foreground));
   --font-sans: var(--app-font-sans);
   --radius-lg: var(--radius);
-  --color-forest: #183d32;
-  --color-moss: #789477;
-  --color-earth: #a77b59;
-  --color-sand: #d8c5a5;
-  --color-ivory: #f5f1e7;
-  --color-gold: #d6a84f;
+  --color-deep-forest: #183D32;
+  --color-moss-green: #789477;
+  --color-earth-brown: #A77B59;
+  --color-warm-sand: #D8C5A5;
+  --color-warm-ivory: #F5F1E7;
+  --color-golden-accent: #D6A84F;
 }
 
 :root {
@@ -65,7 +65,7 @@ button { cursor: pointer; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 
 .app-shell { min-height: 100dvh; max-width: 520px; margin: 0 auto; position: relative; background: var(--ivory); overflow: hidden; }
-.screen { min-height: 100dvh; padding-bottom: 104px; animation: appear .32s ease both; }
+.screen { min-height: 100dvh; padding-bottom: 104px; }
 .topbar { height: 76px; display: flex; align-items: center; justify-content: space-between; padding: 12px 22px; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-mark { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; mix-blend-mode: multiply; }
