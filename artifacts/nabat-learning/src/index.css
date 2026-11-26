@@ -200,6 +200,19 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .whiteboard-notes { display: block; width: 100%; min-height: min(56vh, 460px); margin-top: 22px; padding: 16px; resize: vertical; border: 1px solid #e6ddce; border-radius: 20px; background: #fffdf8; color: var(--forest); line-height: 1.8; }
 .whiteboard-notes::placeholder { color: #9aa092; }
 .whiteboard-save { width: 100%; margin-top: 14px; padding: 12px 16px; border: 0; border-radius: 15px; background: var(--forest); color: var(--ivory); font-size: 13px; font-weight: 700; }
+.hidden-file-input { display: none; }
+.auth-screen { min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: var(--ivory); color: var(--forest); }
+.auth-card { width: min(100%, 420px); padding: 26px; border: 1px solid #e8dfd0; border-radius: 25px; background: #fffdf7; box-shadow: 0 10px 28px rgba(50,67,46,.08); }
+.auth-card h1 { margin: 26px 0 0; font-size: 24px; }
+.auth-form { display: grid; gap: 10px; margin-top: 22px; }
+.auth-form label { font-size: 12px; font-weight: 700; }
+.auth-form input { min-width: 0; padding: 12px 14px; border: 1px solid #e6ddce; border-radius: 14px; background: #fffdf8; color: var(--forest); }
+.auth-submit { margin-top: 8px; padding: 12px 16px; border: 0; border-radius: 15px; background: var(--forest); color: var(--ivory); font-size: 13px; font-weight: 700; }
+.auth-submit:disabled { opacity: .65; cursor: wait; }
+.auth-toggle { width: 100%; margin-top: 16px; padding: 8px; border: 0; background: transparent; color: var(--moss); font-size: 12px; font-weight: 700; }
+.auth-error, .auth-message { margin: 4px 0; font-size: 11px; }
+.auth-error { color: #9c433f; }
+.auth-message { color: var(--moss); }
 
 .profile-hero { margin:6px 20px 16px; padding:20px; border-radius:25px; background:var(--forest); color:var(--ivory); position:relative; overflow:hidden; }
 .profile-hero:after { content:''; position:absolute; width:200px; height:200px; border:1px solid rgba(216,197,165,.19); border-radius:50%; left:-64px; top:-88px; box-shadow:0 0 0 18px rgba(216,197,165,.04),0 0 0 38px rgba(216,197,165,.035); }

@@ -1,13 +1,18 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Atom, Award, BookOpen, Bookmark, ChevronLeft, CircleHelp, Edit3, Heart, Library,
   MessageSquare, MoreHorizontal, Play, Plus, Send, Sparkles, User,
   Volume2, X, type LucideIcon,
 } from 'lucide-react';
+import { type Session } from '@supabase/supabase-js';
+import * as pdfjs from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg';
+import supabase from '@/lib/supabase.js';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const navigation: { label: string; route: string; icon: LucideIcon; key: string }[] = [
   { label: 'المكتبة', route: '/', icon: Library, key: 'library' },
@@ -60,12 +65,90 @@ function ScreenHeader({ showBell = true }: { showBell?: boolean }) {
 }
 
 function LibraryScreen() {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const openPdfPicker = async () => {
+    if (!supabase) {
+      window.alert('إعدادات تسجيل الدخول غير مكتملة.');
+      return;
+    }
+    try {
+      const { data, error } = await supabase.auth.getUser();
+      if (error) throw error;
+      if (!data.user) {
+        window.alert('يرجى تسجيل الدخول أولاً.');
+        return;
+      }
+      fileInput.current?.click();
+    } catch {
+      window.alert('تعذر التحقق من الحساب. حاول تسجيل الدخول مجدداً.');
+    }
+  };
+
+  const uploadPdf = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      window.alert('الملف كبير جداً. الحد الأقصى 5 ميجابايت.');
+      return;
+    }
+    if (!supabase) {
+      window.alert('إعدادات تسجيل الدخول غير مكتملة.');
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('No signed-in user');
+      const userId = authData.user.id;
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const { count, error: quotaError } = await supabase
+        .from('documents')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId)
+        .gte('created_at', today.toISOString());
+      if (quotaError) throw quotaError;
+      if ((count ?? 0) >= 5) {
+        window.alert('لقد وصلت للحد الأقصى اليومي (5 ملفات).');
+        return;
+      }
+
+      const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      const pages: string[] = [];
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+        const page = await pdf.getPage(pageNumber);
+        const text = await page.getTextContent();
+        pages.push(text.items.map((item) => ('str' in item ? item.str : '')).join(' '));
+      }
+      const content = pages.join('\n').trim();
+      if (!content) throw new Error('No readable text in PDF');
+
+      const { error: insertError } = await supabase
+        .from('documents')
+        .insert({ title: file.name, content, user_id: userId });
+      if (insertError) throw insertError;
+      window.alert('تم رفع المنهج بنجاح!');
+      window.location.reload();
+    } catch {
+      window.alert('تعذر رفع المنهج الآن. تحقق من الملف والاتصال ثم حاول مرة أخرى.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   return <main className="screen" dir="rtl">
     <ScreenHeader />
     <div className="page-wrap library-page">
       <div className="eyebrow">مساحة تعلّمك</div>
       <h1 className="page-title">مرحباً بك في خوارزم</h1>
       <p className="welcome-copy">اختر مادة وابدأ رحلة تعلّم جديدة.</p>
+      <input ref={fileInput} className="hidden-file-input" type="file" accept=".pdf,application/pdf" onChange={uploadPdf} />
       <section className="subject-grid" aria-label="المواد الدراسية">
         {subjects.map(({ id, name, detail, icon: Icon, lessons }) => (
           <Link className="subject-card" to={`/map/${id}`} key={id}>
@@ -74,9 +157,9 @@ function LibraryScreen() {
             <ChevronLeft size={18} className="subject-arrow" />
           </Link>
         ))}
-        <button className="subject-card add-subject-card" onClick={() => window.alert('قريباً: رفع ملف المنهج')}>
+        <button className="subject-card add-subject-card" onClick={openPdfPicker} disabled={uploading}>
           <span className="subject-icon"><Plus size={22} /></span>
-          <span className="subject-card-copy"><strong>إضافة مادة جديدة</strong><small>أضف منهجاً إلى مكتبتك</small></span>
+          <span className="subject-card-copy"><strong>{uploading ? 'جارٍ رفع الملف...' : 'إضافة مادة جديدة'}</strong><small>أضف منهجاً إلى مكتبتك</small></span>
         </button>
       </section>
     </div>
@@ -235,7 +318,94 @@ function ProfileScreen() {
   </main>;
 }
 
+function AuthScreen() {
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!supabase) {
+      setError('إعدادات تسجيل الدخول غير مكتملة.');
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try {
+      if (mode === 'login') {
+        const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
+        if (authError) throw authError;
+      } else {
+        const { data, error: authError } = await supabase.auth.signUp({ email, password });
+        if (authError) throw authError;
+        if (!data.session) setMessage('تحقق من بريدك الإلكتروني لإكمال التسجيل.');
+      }
+    } catch {
+      setError(mode === 'login' ? 'تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.' : 'تعذر إنشاء الحساب. تحقق من البيانات وحاول مجدداً.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <main className="auth-screen" dir="rtl">
+    <section className="auth-card">
+      <div className="brand">
+        <img src={logo} alt="شعار خوارزم" className="brand-mark" />
+        <div><div className="brand-name">خوارزم</div><div className="brand-sub">نتعلّم وننمو</div></div>
+      </div>
+      <h1>{mode === 'login' ? 'مرحباً بعودتك' : 'إنشاء حساب جديد'}</h1>
+      <p className="welcome-copy">سجّل الدخول لمتابعة مكتبتك التعليمية.</p>
+      <form className="auth-form" onSubmit={submit}>
+        <label htmlFor="auth-email">البريد الإلكتروني</label>
+        <input id="auth-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
+        <label htmlFor="auth-password">كلمة المرور</label>
+        <input id="auth-password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} />
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        {message && <p className="auth-message" role="status">{message}</p>}
+        <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'جارٍ المعالجة...' : mode === 'login' ? 'تسجيل الدخول' : 'إنشاء الحساب'}</button>
+      </form>
+      <button className="auth-toggle" type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); setMessage(''); }}>
+        {mode === 'login' ? 'ليس لديك حساب؟ إنشاء حساب' : 'لديك حساب؟ تسجيل الدخول'}
+      </button>
+    </section>
+  </main>;
+}
+
 function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthReady(true);
+      return;
+    }
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (active) {
+        setSession(data.session);
+        setAuthReady(true);
+      }
+    }).catch(() => {
+      if (active) setAuthReady(true);
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setAuthReady(true);
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  if (!authReady) return <main className="auth-screen" dir="rtl"><section className="auth-card">جارٍ التحقق من الحساب...</section></main>;
+  if (!session) return <AuthScreen />;
+
   return <BrowserRouter>
     <div className="app-shell">
       <Routes>
