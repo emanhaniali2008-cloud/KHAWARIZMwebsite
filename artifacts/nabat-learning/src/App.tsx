@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Atom, Award, BookOpen, Bookmark, ChevronLeft, CircleHelp, Edit3, Heart, Library,
-  MessageSquare, MoreHorizontal, Play, Plus, Send, Sparkles, User,
+  MessageSquare, MoreHorizontal, Pencil, Play, Plus, Send, Sparkles, User,
   Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
@@ -12,18 +12,13 @@ import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg
 import supabase from '@/lib/supabase.js';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
-pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+pdfjs.GlobalWorkerOptions.workerSrc = new URL(pdfWorkerUrl, import.meta.url).href;
 
 const navigation: { label: string; route: string; icon: LucideIcon; key: string }[] = [
   { label: 'المكتبة', route: '/', icon: Library, key: 'library' },
   { label: 'المساعد', route: '/tutor', icon: MessageSquare, key: 'tutor' },
   { label: 'السبورة', route: '/whiteboard', icon: Edit3, key: 'whiteboard' },
   { label: 'ملفي', route: '/profile', icon: User, key: 'profile' },
-];
-
-const subjects = [
-  { id: 'math', name: 'الرياضيات', detail: 'الأرقام والأشكال والأنماط', icon: Atom, lessons: '٨ دروس' },
-  { id: 'arabic', name: 'العربي', detail: 'القراءة واللغة والتعبير', icon: BookOpen, lessons: '٦ دروس' },
 ];
 
 const lessonData = [
@@ -67,6 +62,33 @@ function ScreenHeader({ showBell = true }: { showBell?: boolean }) {
 function LibraryScreen() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [documents, setDocuments] = useState<{ id: string; title: string }[]>([]);
+  const [loadingDocuments, setLoadingDocuments] = useState(true);
+  const [documentsError, setDocumentsError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const loadDocuments = async () => {
+      if (!supabase) throw new Error('Supabase is not configured');
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) return;
+      const { data, error } = await supabase
+        .from('documents')
+        .select('id,title')
+        .eq('user_id', authData.user.id)
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      if (active) setDocuments(data ?? []);
+    };
+    loadDocuments().catch((error) => {
+      console.error(error);
+      if (active) setDocumentsError(true);
+    }).finally(() => {
+      if (active) setLoadingDocuments(false);
+    });
+    return () => { active = false; };
+  }, []);
 
   const openPdfPicker = async () => {
     if (!supabase) {
@@ -135,7 +157,8 @@ function LibraryScreen() {
       if (insertError) throw insertError;
       window.alert('تم رفع المنهج بنجاح!');
       window.location.reload();
-    } catch {
+    } catch (error) {
+      console.error(error);
       window.alert('تعذر رفع المنهج الآن. تحقق من الملف والاتصال ثم حاول مرة أخرى.');
     } finally {
       setUploading(false);
@@ -149,13 +172,20 @@ function LibraryScreen() {
       <h1 className="page-title">مرحباً بك في خوارزم</h1>
       <p className="welcome-copy">اختر مادة وابدأ رحلة تعلّم جديدة.</p>
       <input ref={fileInput} className="hidden-file-input" type="file" accept=".pdf,application/pdf" onChange={uploadPdf} />
-      <section className="subject-grid" aria-label="المواد الدراسية">
-        {subjects.map(({ id, name, detail, icon: Icon, lessons }) => (
-          <Link className="subject-card" to={`/map/${id}`} key={id}>
-            <span className="subject-icon"><Icon size={23} /></span>
-            <span className="subject-card-copy"><strong>{name}</strong><small>{detail}</small><small>{lessons}</small></span>
-            <ChevronLeft size={18} className="subject-arrow" />
-          </Link>
+      <section className={`subject-grid ${!loadingDocuments && documents.length === 0 ? 'empty' : ''}`} aria-label="المواد الدراسية">
+        {loadingDocuments && <p className="library-status">جارٍ تحميل المواد...</p>}
+        {documentsError && <p className="library-status error">تعذر تحميل المواد. حاول تحديث الصفحة.</p>}
+        {documents.map((document) => (
+          <div className="subject-card-wrap" key={document.id}>
+            <Link className="subject-card subject-card-link" to={`/map/${document.id}`}>
+              <span className="subject-icon"><BookOpen size={23} /></span>
+              <span className="subject-card-copy"><strong>{document.title}</strong><small>منهج PDF</small></span>
+              <ChevronLeft size={18} className="subject-arrow" />
+            </Link>
+            <button className="subject-edit" type="button" aria-label="تعديل اسم المادة" onClick={() => window.alert('تعديل اسم المادة سيتم إضافته قريباً')}>
+              <Pencil size={14} />
+            </button>
+          </div>
         ))}
         <button className="subject-card add-subject-card" onClick={openPdfPicker} disabled={uploading}>
           <span className="subject-icon"><Plus size={22} /></span>
@@ -168,19 +198,38 @@ function LibraryScreen() {
 }
 
 function MapScreen() {
-  const { subjectId = 'math' } = useParams();
-  const subject = subjects.find((item) => item.id === subjectId) ?? subjects[0];
+  const { subjectId } = useParams();
+  const [subjectTitle, setSubjectTitle] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
+  useEffect(() => {
+    let active = true;
+    const loadSubject = async () => {
+      if (!supabase || !subjectId) return;
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) return;
+      const { data, error } = await supabase
+        .from('documents')
+        .select('title')
+        .eq('id', subjectId)
+        .eq('user_id', authData.user.id)
+        .maybeSingle();
+      if (error) throw error;
+      if (active) setSubjectTitle(data?.title ?? '');
+    };
+    loadSubject().catch((error) => console.error(error));
+    return () => { active = false; };
+  }, [subjectId]);
   return <main className="screen" dir="rtl">
     <ScreenHeader />
     <div className="page-wrap">
       <div className="welcome-row">
-        <div><div className="eyebrow">مكتبتك التعليمية</div><h1 className="page-title">مسار {subject.name}</h1><p className="welcome-copy">تابع دروسك خطوة بخطوة.</p></div>
+        <div><div className="eyebrow">مكتبتك التعليمية</div><h1 className="page-title">مسار {subjectTitle || 'المادة'}</h1><p className="welcome-copy">تابع دروسك خطوة بخطوة.</p></div>
       </div>
-      <section className="journey-card" aria-label={`مسار مادة ${subject.name}`}>
+      <section className="journey-card" aria-label={`مسار مادة ${subjectTitle || 'المادة'}`}>
         <div className="journey-head">
-          <div><strong>رحلتي التعليمية</strong><span>المسار الأول · {subject.name}</span></div>
+          <div><strong>رحلتي التعليمية</strong><span>المسار الأول · {subjectTitle || 'المادة'}</span></div>
           <div className="progress-ring" aria-label="٣٧ بالمئة مكتمل"><b>٣٧٪</b></div>
         </div>
         <div className="map-landscape">
@@ -288,12 +337,44 @@ function WhiteboardScreen() {
 }
 
 function ProfileScreen() {
+  const [profileName, setProfileName] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const loadProfile = async () => {
+      if (!supabase) return;
+      const { data, error } = await supabase.auth.getUser();
+      if (error) throw error;
+      const user = data.user;
+      const fullName = String(user?.user_metadata?.full_name ?? '').trim();
+      const name = fullName || user?.email?.split('@')[0] || '';
+      if (active) setProfileName(name);
+    };
+    loadProfile().catch((error) => console.error(error));
+    return () => { active = false; };
+  }, []);
+
+  const editProfileName = async () => {
+    if (!supabase) return;
+    const nextName = window.prompt('اكتب اسمك الجديد', profileName)?.trim();
+    if (!nextName) return;
+    try {
+      const { data, error } = await supabase.auth.updateUser({ data: { full_name: nextName } });
+      if (error) throw error;
+      const fullName = String(data.user.user_metadata?.full_name ?? '').trim();
+      setProfileName(fullName || nextName);
+    } catch (error) {
+      console.error(error);
+      window.alert('تعذر تحديث الاسم. حاول مرة أخرى.');
+    }
+  };
+
   return <main className="screen" dir="rtl">
     <ScreenHeader showBell={false} />
     <div className="page-wrap"><div className="eyebrow">مساحتي</div><h1 className="page-title">ملفي الشخصي</h1></div>
     <section className="profile-hero">
       <span className="level-chip">المستوى ٥ · مستكشفة</span>
-      <div className="profile-main"><div className="profile-avatar">س</div><div><h1>سارة أحمد</h1><p>تنمو بالمعرفة كل يوم</p></div></div>
+      <div className="profile-main"><div className="profile-avatar">{profileName.slice(0, 1) || '؟'}</div><div><div className="profile-name-row"><h1>{profileName || 'المستخدم'}</h1><button className="profile-edit-button" type="button" aria-label="تعديل الاسم" onClick={editProfileName}><Pencil size={14} /></button></div><p>تنمو بالمعرفة كل يوم</p></div></div>
       <div className="profile-stats">
         <div className="profile-stat"><strong>١٢</strong><span>درساً مكتملاً</span></div>
         <div className="profile-stat"><strong>٤</strong><span>أيام متتالية</span></div>
