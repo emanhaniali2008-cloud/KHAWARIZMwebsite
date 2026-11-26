@@ -1,6 +1,6 @@
 kind = "web"
 previewPath = "/"
-title = "Nabat Learning"
+title = "خوارزم"
 description = "An Arabic-first, mobile learning app shell with a visual learning map, short videos, an AI tutor chat, and a learner profile."
 version = "1.0.0"
 id = "artifacts/nabat-learning"

@@ -28,8 +28,8 @@ const lessonData = [
 
 function Brand() {
   return <div className="brand">
-    <img src={logo} alt="شعار نَبَات" className="brand-mark" />
-    <div><div className="brand-name">نَبَات</div><div className="brand-sub">نتعلّم وننمو</div></div>
+    <img src={logo} alt="شعار خوارزم" className="brand-mark" />
+    <div><div className="brand-name">خوارزم</div><div className="brand-sub">نتعلّم وننمو</div></div>
   </div>;
 }
 
@@ -142,7 +142,7 @@ function ReelsScreen() {
       <button className={`reel-action ${saved ? 'selected' : ''}`} onClick={() => setSaved(!saved)} aria-label={saved ? 'إزالة من المحفوظات' : 'حفظ المقطع'}><Bookmark fill={saved ? 'currentColor' : 'none'} /><span>{saved ? 'تم الحفظ' : 'حفظ'}</span></button>
       <button className="reel-action" onClick={() => setPlaying(!playing)} aria-label="تشغيل المقطع"><Volume2 /><span>الصوت</span></button>
     </aside>
-    <div className="reel-content"><span className="reel-tag">علوم · ٤٥ ثانية</span><h1>لماذا تضيء النجوم؟</h1><p>في قلب كل نجم، حكاية طاقة تبدأ من ذرات صغيرة… اكتشفي كيف يولد الضوء.</p><div style={{ marginTop: 12, fontSize: 11, color: '#e6dfce' }}>نَبَات للعلوم · #فضول_علمي</div></div>
+    <div className="reel-content"><span className="reel-tag">علوم · ٤٥ ثانية</span><h1>لماذا تضيء النجوم؟</h1><p>في قلب كل نجم، حكاية طاقة تبدأ من ذرات صغيرة… اكتشفي كيف يولد الضوء.</p><div style={{ marginTop: 12, fontSize: 11, color: '#e6dfce' }}>خوارزم للعلوم · #فضول_علمي</div></div>
     <div className="reel-progress" aria-label="تقدم المقطع"><span /></div>
   </main>;
 }
