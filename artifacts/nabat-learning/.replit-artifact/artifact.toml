@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Nabat Learning"
+description = "An Arabic-first, mobile learning app shell with a visual learning map, short videos, an AI tutor chat, and a learner profile."
+version = "1.0.0"
+id = "artifacts/nabat-learning"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23410
+
+[services.development]
+run = "pnpm --filter @workspace/nabat-learning run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/nabat-learning", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/nabat-learning/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23410"
+BASE_PATH = "/"
