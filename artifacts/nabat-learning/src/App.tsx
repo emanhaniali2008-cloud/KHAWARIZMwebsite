@@ -272,16 +272,13 @@ function LibraryScreen() {
       if (!authData.user) throw new Error('No signed-in user');
       const userId = authData.user.id;
 
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
       const { count, error: quotaError } = await supabase
         .from('documents')
         .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId)
-        .gte('created_at', today.toISOString());
+        .eq('user_id', userId);
       if (quotaError) throw quotaError;
-      if ((count ?? 0) >= 5) {
-        window.alert('لقد وصلت للحد الأقصى اليومي (5 ملفات).');
+      if ((count ?? 0) >= 3) {
+        window.alert('لقد وصلت للحد الأقصى لرفع الملفات (3 ملفات). يرجى حذف ملف قديم أولاً.');
         return;
       }
 
@@ -387,6 +384,32 @@ function LibraryScreen() {
     }
   };
 
+  const renameDocument = async (document: { id: string; title: string }) => {
+    const enteredName = window.prompt('أدخل الاسم الجديد للمادة:', document.title);
+    const newName = enteredName?.trim();
+    if (!newName || newName === document.title) return;
+    setDocuments((current) => current.map((item) =>
+      item.id === document.id ? { ...item, title: newName } : item
+    ));
+    try {
+      if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const { error } = await supabase.from('documents')
+        .update({ title: newName })
+        .eq('id', document.id)
+        .eq('user_id', authData.user.id);
+      if (error) throw error;
+    } catch (error) {
+      console.error('Rename material error:', error);
+      setDocuments((current) => current.map((item) =>
+        item.id === document.id ? { ...item, title: document.title } : item
+      ));
+      window.alert(`تعذر تعديل اسم المادة: ${getErrorMessage(error)}`);
+    }
+  };
+
   return <main className="screen" dir="rtl">
     <ScreenHeader />
     <div className="page-wrap library-page">
@@ -405,7 +428,7 @@ function LibraryScreen() {
               <ChevronLeft size={18} className="subject-arrow" />
             </Link>
             <div className="subject-actions">
-              <button className="subject-edit" type="button" aria-label="تعديل اسم المادة" onClick={() => window.alert('تعديل اسم المادة سيتم إضافته قريباً')}>
+              <button className="subject-edit" type="button" aria-label="تعديل اسم المادة" onClick={() => void renameDocument(document)}>
                 <Pencil size={14} />
               </button>
               <button
