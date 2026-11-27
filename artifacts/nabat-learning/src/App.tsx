@@ -6,13 +6,13 @@ import {
   Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
-import * as pdfjs from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import * as pdfjsLib from 'pdfjs-dist';
+import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg';
 import supabase from '@/lib/supabase.js';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(pdfWorkerUrl, import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
 const navigation: { label: string; route: string; icon: LucideIcon; key: string }[] = [
   { label: 'المكتبة', route: '/', icon: Library, key: 'library' },
@@ -144,7 +144,7 @@ function LibraryScreen() {
         return;
       }
 
-      const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
       const pages: string[] = [];
       for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
         const page = await pdf.getPage(pageNumber);
