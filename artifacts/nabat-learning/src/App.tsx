@@ -3,7 +3,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate,
 import {
   Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library,
   MessageSquare, MoreHorizontal, Pause, Pencil, Play, Plus, Send, Sparkles, User,
-  Trash2, Volume2, X, type LucideIcon,
+  Lock, Trash2, Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -534,11 +534,14 @@ function MapScreen() {
             const top = lessonTop(index);
             const left = index % 2 === 0 ? 18 : 62;
             const completed = completedLessons.includes(lesson.id);
+            const locked = index > 0 && !completedLessons.includes(lessons[index - 1].id);
             return <div key={lesson.id}>
               <button
-                className={`map-node dynamic-node ${completed ? 'done' : 'current'}`}
-                style={{ top: `${top}%`, left: `${left}%`, transform: 'translateY(-50%)' }}
+                className={`map-node dynamic-node ${completed ? 'done' : 'current'} ${locked ? 'opacity-50 cursor-not-allowed' : ''}`}
+                style={{ top: `${top}%`, left: `${left}%`, transform: 'translateY(-50%)', opacity: locked ? 0.5 : undefined }}
+                disabled={locked}
                 onClick={() => {
+                  if (locked) return;
                   if (!lessonText.trim()) {
                     window.alert('الرجاء رفع مادة أولاً');
                     return;
@@ -550,9 +553,9 @@ function MapScreen() {
                     lessonTitle: lesson.title,
                   } });
                 }}
-                aria-label={`فتح ${lesson.title}`}
+                aria-label={locked ? `الدرس مقفل: ${lesson.title}` : `فتح ${lesson.title}`}
               >
-                {completed ? <CheckCircle2 /> : <BookOpen />}
+                {locked ? <Lock /> : completed ? <CheckCircle2 /> : <BookOpen />}
               </button>
               <div className="node-label dynamic-node-label" style={labelPosition(top, left)}>
                 <span><span className="lesson-label-title">{lesson.title}</span><small>درس تعليمي</small></span>
@@ -884,6 +887,15 @@ function QuizScreen() {
     if (Object.keys(answers).length !== questions.length || !routeState?.lessonId) return;
     setBusy(true);
     try {
+      const finalScore = questions.reduce(
+        (total, question, index) => total + Number(answers[index] === question.correctAnswer),
+        0,
+      );
+      setScore(finalScore);
+      if (finalScore < Math.ceil(questions.length / 2)) {
+        setSubmitted(true);
+        return;
+      }
       if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
@@ -904,7 +916,6 @@ function QuizScreen() {
         });
         if (insertError) throw insertError;
       }
-      setScore(questions.reduce((total, question, index) => total + Number(answers[index] === question.correctAnswer), 0));
       setSubmitted(true);
     } catch (cause) {
       console.error('Progress save error:', cause);
@@ -939,7 +950,9 @@ function QuizScreen() {
         </section>)}
       </div>
       {submitted
-        ? <footer className="quiz-footer"><p>أحسنتِ، أُضيف الدرس إلى تقدمك.</p><button className="modal-primary" onClick={() => navigate(routeState?.from ?? '/')}>العودة إلى المسار</button></footer>
+        ? score < Math.ceil(questions.length / 2)
+          ? <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p>لم تجتز الاختبار. يرجى إعادة الدرس.</p><button className="modal-primary" onClick={() => navigate('/reels', { state: routeState })}>إعادة الدرس</button></footer>
+          : <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p>أحسنتِ، أُضيف الدرس إلى تقدمك.</p><button className="modal-primary" onClick={() => navigate(routeState?.from ?? '/')}>العودة إلى المسار</button></footer>
         : <footer className="quiz-footer"><button className="modal-primary" disabled={busy || Object.keys(answers).length !== questions.length} onClick={submitQuiz}>{busy ? 'جارٍ حفظ التقدم...' : 'إرسال الإجابات وإكمال الدرس'}</button></footer>}
     </>}
   </main>;
