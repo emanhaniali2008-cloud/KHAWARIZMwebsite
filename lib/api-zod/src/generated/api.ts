@@ -90,3 +90,25 @@ export const GenerateQuizResponse = zod.object({
 })
 
 
+/**
+ * @summary Generate lesson titles from course text
+ */
+export const generateLessonsBodyTextMax = 100000;
+
+
+
+export const GenerateLessonsBody = zod.object({
+  "text": zod.string().min(1).max(generateLessonsBodyTextMax)
+})
+
+export const generateLessonsResponseLessonsItemMax = 120;
+
+export const generateLessonsResponseLessonsMax = 30;
+
+
+
+export const GenerateLessonsResponse = zod.object({
+  "lessons": zod.array(zod.string().min(1).max(generateLessonsResponseLessonsItemMax)).min(1).max(generateLessonsResponseLessonsMax)
+})
+
+

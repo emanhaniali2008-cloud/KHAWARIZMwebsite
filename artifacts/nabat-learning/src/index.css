@@ -126,6 +126,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .map-node.locked { color:#968b73; background:#ebe2ce; }
 .node-label { position:absolute; z-index:3; max-width:114px; background:rgba(250,247,237,.94); border:1px solid rgba(210,204,183,.8); border-radius:11px; padding:6px 9px; box-shadow:0 3px 9px rgba(46,67,47,.08); font-size:10px; line-height:1.45; font-weight:700; color:#405345; }
 .map-lesson-edit { margin-right:5px; padding:3px; border:0; border-radius:50%; background:#e9e4d5; color:var(--forest); vertical-align:middle; }
+.dynamic-node-label { display:flex; align-items:center; gap:4px; width:max-content; max-width:min(170px,48vw); }
+.dynamic-node-label > span { min-width:0; }
+.dynamic-node-label .map-lesson-edit { margin:0; flex:none; }
+.lesson-label-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+.map-lesson-delete { display:grid; place-items:center; flex:none; padding:3px; border:0; border-radius:50%; background:#f2ded8; color:#a6423e; }
+.map-load-message { position:absolute; z-index:4; top:50%; left:50%; transform:translate(-50%,-50%); width:min(85%,320px); margin:0; color:var(--forest); text-align:center; font-size:12px; }
+.map-load-message button { margin-top:8px; border:0; border-radius:12px; padding:8px 12px; background:var(--forest); color:var(--ivory); }
 .node-label small { display:block; color:#8a907e; font-weight:500; font-size:9px; }
 .map-position-1 { top:72%; left:18%; }
 .map-label-1 { top:69%; left:37%; }

@@ -15,7 +15,9 @@ type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
 type ReelCheckpoint = { question: string; options: string[]; correctAnswer: string };
 type ReelScene = { scene: number; text_on_screen: string; narration: string; visual_keyword: string; checkpoint: ReelCheckpoint | null };
 type QuizQuestion = { question: string; options: string[]; correctAnswer: string; explanation: string };
+type MapLesson = { id: string; title: string };
 type LessonRouteState = { from?: string; subjectId?: string; lessonId?: string; lessonTitle?: string };
+const lessonGenerationPromises = new Map<string, Promise<MapLesson[]>>();
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : JSON.stringify(error) || String(error);
@@ -73,16 +75,57 @@ function makeLessonId(subjectId: string, index: number) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+function readCachedLessons(subjectId: string): MapLesson[] | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(`learning-lessons:${subjectId}`) ?? 'null');
+    return Array.isArray(value) && value.every((lesson) =>
+      typeof lesson?.id === 'string' && typeof lesson?.title === 'string'
+    ) ? value as MapLesson[] : null;
+  } catch {
+    return null;
+  }
+}
+
+function requestMapLessons(subjectId: string, text: string, accessToken: string): Promise<MapLesson[]> {
+  const existing = lessonGenerationPromises.get(subjectId);
+  if (existing) return existing;
+  const pending = (async () => {
+    const response = await fetch('/api/learning/lessons', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ text }),
+    });
+    const payload = await readApiJson(response) as { lessons?: string[]; error?: string };
+    if (!response.ok) throw new Error(payload.error || 'تعذر إعداد الدروس.');
+    if (!Array.isArray(payload.lessons) || !payload.lessons.length) {
+      throw new Error('لم يتم العثور على دروس في هذا المنهج.');
+    }
+    return payload.lessons
+      .map((title, index) => ({ id: makeLessonId(subjectId, index), title: title.trim() }))
+      .filter((lesson) => lesson.title.length > 0);
+  })();
+  lessonGenerationPromises.set(subjectId, pending);
+  void pending.then((lessons) => {
+    try {
+      localStorage.setItem(`learning-lessons:${subjectId}`, JSON.stringify(lessons));
+    } catch (error) {
+      console.error('Lesson cache error:', error);
+    }
+    if (lessonGenerationPromises.get(subjectId) === pending) lessonGenerationPromises.delete(subjectId);
+  }, () => {
+    if (lessonGenerationPromises.get(subjectId) === pending) lessonGenerationPromises.delete(subjectId);
+  });
+  return pending;
+}
+
 const navigation: { label: string; route: string; icon: LucideIcon; key: string }[] = [
   { label: 'المكتبة', route: '/', icon: Library, key: 'library' },
   { label: 'المساعد', route: '/tutor', icon: MessageSquare, key: 'tutor' },
   { label: 'السبورة', route: '/whiteboard', icon: Edit3, key: 'whiteboard' },
   { label: 'ملفي', route: '/profile', icon: User, key: 'profile' },
-];
-
-const lessonData = [
-  { title: 'الدرس الأول', detail: 'ابدأ رحلتك مع أساسيات المادة', time: '١٢ دقيقة', position: '1' },
-  { title: 'الدرس الثاني', detail: 'اكتشف فكرة جديدة خطوة بخطوة', time: '١٥ دقيقة', position: '2' },
 ];
 
 function Brand() {
@@ -234,6 +277,19 @@ function LibraryScreen() {
           .select('id')
           .single();
         if (insertError) throw insertError;
+        try {
+          const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          if (sessionData.session) {
+            void requestMapLessons(
+              insertedDocument.id,
+              extractedText,
+              sessionData.session.access_token,
+            ).catch((lessonError) => console.error('Lesson title generation error:', lessonError));
+          }
+        } catch (lessonError) {
+          console.error('Lesson title generation setup error:', lessonError);
+        }
         navigate('/quiz', {
           state: {
             from: `/map/${insertedDocument.id}`,
@@ -332,24 +388,35 @@ function MapScreen() {
   const { subjectId } = useParams();
   const [subjectTitle, setSubjectTitle] = useState('');
   const [lessonText, setLessonText] = useState('');
+  const [lessons, setLessons] = useState<MapLesson[]>([]);
+  const [lessonsLoading, setLessonsLoading] = useState(true);
+  const [lessonsError, setLessonsError] = useState('');
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
-  const [lessonTitles, setLessonTitles] = useState<Record<string, string>>({});
+  const [attempt, setAttempt] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
   useEffect(() => {
     let active = true;
     const loadSubject = async () => {
-      if (!supabase || !subjectId) return;
+      setLessonsLoading(true);
+      setLessonsError('');
+      if (!supabase || !subjectId) {
+        setLessonsLoading(false);
+        return;
+      }
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
-      if (!authData.user) return;
+      if (!authData.user) {
+        setLessonsLoading(false);
+        return;
+      }
       const [subjectResult, progressResult] = await Promise.all([
         supabase
-        .from('documents')
-        .select('title,extracted_text')
-        .eq('id', subjectId)
-        .eq('user_id', authData.user.id)
-        .maybeSingle(),
+          .from('documents')
+          .select('title,extracted_text')
+          .eq('id', subjectId)
+          .eq('user_id', authData.user.id)
+          .maybeSingle(),
         supabase
           .from('user_progress')
           .select('lesson_id')
@@ -357,33 +424,105 @@ function MapScreen() {
           .eq('status', 'completed'),
       ]);
       if (subjectResult.error) throw subjectResult.error;
+      const text = subjectResult.data?.extracted_text ?? '';
       if (active) {
         setSubjectTitle(subjectResult.data?.title ?? '');
-        setLessonText(subjectResult.data?.extracted_text ?? '');
+        setLessonText(text);
       }
       if (progressResult.error) {
         console.error(progressResult.error);
       } else if (active) {
         setCompletedLessons((progressResult.data ?? []).map((row) => row.lesson_id));
       }
-      if (active) {
-        try {
-          setLessonTitles(JSON.parse(localStorage.getItem(`lesson-titles:${subjectId}`) ?? '{}'));
-        } catch {
-          setLessonTitles({});
-        }
+      const cachedLessons = readCachedLessons(subjectId);
+      if (cachedLessons) {
+        if (active) setLessons(cachedLessons);
+      } else if (text.trim()) {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (!sessionData.session) throw new Error('يرجى تسجيل الدخول مجدداً.');
+        const generatedLessons = await requestMapLessons(
+          subjectId,
+          text,
+          sessionData.session.access_token,
+        );
+        if (active) setLessons(generatedLessons);
       }
+      if (active) setLessonsLoading(false);
     };
-    loadSubject().catch((error) => console.error(error));
+    loadSubject().catch((error) => {
+      console.error('Lesson map load error:', error);
+      if (active) {
+        setLessonsError(`تعذر تحميل الدروس: ${getErrorMessage(error)}`);
+        setLessonsLoading(false);
+      }
+    });
     return () => { active = false; };
-  }, [subjectId]);
+  }, [subjectId, attempt]);
+
+  const saveLessons = (next: MapLesson[]) => {
+    setLessons(next);
+    if (!subjectId) return;
+    try {
+      localStorage.setItem(`learning-lessons:${subjectId}`, JSON.stringify(next));
+    } catch (error) {
+      console.error('Lesson cache save error:', error);
+    }
+  };
+
+  const editLesson = (lesson: MapLesson) => {
+    const title = window.prompt('اكتب اسم الدرس', lesson.title)?.trim();
+    if (!title) return;
+    saveLessons(lessons.map((item) => item.id === lesson.id ? { ...item, title } : item));
+  };
+
+  const deleteLesson = async (lesson: MapLesson) => {
+    if (!window.confirm('هل أنت متأكد من حذف هذا الدرس؟')) return;
+    if (!supabase || !subjectId) {
+      window.alert('إعدادات الاتصال غير مكتملة.');
+      return;
+    }
+    const previousLessons = lessons;
+    const previousCompleted = completedLessons;
+    saveLessons(lessons.filter((item) => item.id !== lesson.id));
+    setCompletedLessons((current) => current.filter((id) => id !== lesson.id));
+    try {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const { error } = await supabase
+        .from('user_progress')
+        .delete()
+        .eq('user_id', authData.user.id)
+        .eq('lesson_id', lesson.id);
+      if (error) throw error;
+    } catch (error) {
+      console.error('Lesson delete error:', error);
+      saveLessons(previousLessons);
+      setCompletedLessons(previousCompleted);
+      window.alert(`تعذر حذف الدرس: ${getErrorMessage(error)}`);
+    }
+  };
+
+  const cardHeight = Math.max(476, 220 + lessons.length * 96);
+  const lessonTop = (index: number) => lessons.length > 0
+    ? 88 - index * (76 / lessons.length)
+    : 50;
+  const labelPosition = (top: number, left: number) => ({
+    top: `${top}%`,
+    transform: 'translateY(-50%)',
+    ...(left < 50
+      ? { left: `calc(${left}% + 68px)` }
+      : { right: `calc(${100 - left}% + 10px)` }),
+  });
+
   return <main className="screen" dir="rtl">
     <ScreenHeader />
     <div className="page-wrap">
       <div className="welcome-row">
         <div><div className="eyebrow">مكتبتك التعليمية</div><h1 className="page-title">مسار {subjectTitle || 'المادة'}</h1><p className="welcome-copy">تابع دروسك خطوة بخطوة.</p></div>
       </div>
-      <section className="journey-card" aria-label={`مسار مادة ${subjectTitle || 'المادة'}`}>
+      <section className="journey-card" style={{ minHeight: `${cardHeight}px` }} aria-label={`مسار مادة ${subjectTitle || 'المادة'}`}>
         <div className="journey-head">
           <div><strong>رحلتي التعليمية</strong><span>المسار الأول · {subjectTitle || 'المادة'}</span></div>
           <div className="progress-ring" aria-label="٣٧ بالمئة مكتمل"><b>٣٧٪</b></div>
@@ -394,20 +533,19 @@ function MapScreen() {
             <path className="path-edge" d="M92 340 C80 292 198 302 238 257 C280 209 139 208 114 166 C87 120 215 121 235 84 C251 54 178 34 126 16" />
             <path d="M92 340 C80 292 198 302 238 257 C280 209 139 208 114 166 C87 120 215 121 235 84 C251 54 178 34 126 16" />
           </svg>
-          {lessonData.map(({ title, time, position }, index) => {
-            const lessonId = makeLessonId(subjectId ?? '', index);
-            const displayedTitle = lessonTitles[lessonId] || title;
-            const completed = completedLessons.includes(lessonId);
-            const editTitle = () => {
-              const next = window.prompt('اكتب اسم الدرس', displayedTitle)?.trim();
-              if (!next) return;
-              const updated = { ...lessonTitles, [lessonId]: next };
-              setLessonTitles(updated);
-              localStorage.setItem(`lesson-titles:${subjectId}`, JSON.stringify(updated));
-            };
-            return <div key={lessonId}>
+          {lessonsLoading && <p className="map-load-message">جارٍ إعداد دروس المنهج...</p>}
+          {lessonsError && <div className="map-load-message">
+            <p>{lessonsError}</p>
+            <button type="button" onClick={() => setAttempt((value) => value + 1)}>إعادة المحاولة</button>
+          </div>}
+          {!lessonsLoading && !lessonsError && lessons.map((lesson, index) => {
+            const top = lessonTop(index);
+            const left = index % 2 === 0 ? 18 : 62;
+            const completed = completedLessons.includes(lesson.id);
+            return <div key={lesson.id}>
               <button
-                className={`map-node map-position-${position} ${completed ? 'done' : 'current'}`}
+                className={`map-node dynamic-node ${completed ? 'done' : 'current'}`}
+                style={{ top: `${top}%`, left: `${left}%`, transform: 'translateY(-50%)' }}
                 onClick={() => {
                   if (!lessonText.trim()) {
                     window.alert('الرجاء رفع مادة أولاً');
@@ -416,24 +554,38 @@ function MapScreen() {
                   navigate('/reels', { state: {
                     from: location.pathname,
                     subjectId,
-                    lessonId,
-                    lessonTitle: displayedTitle,
+                    lessonId: lesson.id,
+                    lessonTitle: lesson.title,
                   } });
                 }}
-                aria-label={`فتح ${displayedTitle}`}
+                aria-label={`فتح ${lesson.title}`}
               >
                 {completed ? <CheckCircle2 /> : <BookOpen />}
               </button>
-              <div className={`node-label map-label-${position}`}>
-                <span>{displayedTitle}<small>{time}</small></span>
-                <button className="map-lesson-edit" type="button" aria-label={`تعديل ${displayedTitle}`} onClick={editTitle}><Pencil size={12} /></button>
+              <div className="node-label dynamic-node-label" style={labelPosition(top, left)}>
+                <span><span className="lesson-label-title">{lesson.title}</span><small>درس تعليمي</small></span>
+                <button className="map-lesson-edit" type="button" aria-label={`تعديل ${lesson.title}`} onClick={() => editLesson(lesson)}><Pencil size={12} /></button>
+                <button className="map-lesson-delete" type="button" aria-label={`حذف ${lesson.title}`} onClick={() => void deleteLesson(lesson)}><Trash2 size={12} /></button>
               </div>
             </div>;
           })}
-          <div className="add-lesson-node">
-            <button className="map-node map-position-add add-node" onClick={() => window.alert('قريباً: إضافة درس جديد')} aria-label="إضافة درس جديد"><Plus /></button>
-            <div className="node-label map-label-add">إضافة درس</div>
-          </div>
+          {!lessonsLoading && !lessonsError && <div className="add-lesson-node">
+            {(() => {
+              const top = lessons.length > 0 ? 12 : 50;
+              const left = lessons.length % 2 === 0 ? 18 : 62;
+              return <>
+                <button
+                  className="map-node map-position-add add-node"
+                  style={{ top: `${top}%`, left: `${left}%`, transform: 'translateY(-50%)' }}
+                  onClick={() => window.alert('قريباً: إضافة درس جديد')}
+                  aria-label="إضافة درس جديد"
+                ><Plus /></button>
+                <div className="node-label dynamic-node-label" style={labelPosition(top, left)}>
+                  <span>إضافة درس</span>
+                </div>
+              </>;
+            })()}
+          </div>}
         </div>
       </section>
     </div>

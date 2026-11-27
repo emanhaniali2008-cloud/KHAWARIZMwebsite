@@ -25,9 +25,11 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  GenerateLessonsInput,
   GenerateQuizInput,
   GenerateReelsInput,
   HealthStatus,
+  LessonTitlesResult,
   QuizQuestionsResult,
   ReelScenesResult
 } from './api.schemas';
@@ -335,5 +337,93 @@ export const useGenerateQuiz = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getGenerateQuizMutationOptions(options), queryClient);
+    }
+
+export const getGenerateLessonsUrl = () => {
+
+
+
+
+  return `/api/learning/lessons`
+}
+
+/**
+ * @summary Generate lesson titles from course text
+ */
+export const generateLessons = async (generateLessonsInput: GenerateLessonsInput, options?: Parameters<typeof customFetch>[1]): Promise<LessonTitlesResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<LessonTitlesResult>(getGenerateLessonsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(generateLessonsInput)
+  }
+);}
+
+
+
+
+
+export const getGenerateLessonsMutationKey = () => ['generateLessons'] as const;
+
+export const getGenerateLessonsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateLessons>>, TError,GenerateLessonsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof generateLessons>>, TError,GenerateLessonsMutationVariables, TContext> => {
+
+const mutationKey = getGenerateLessonsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof generateLessons>>, GenerateLessonsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  generateLessons(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GenerateLessonsMutationResult = NonNullable<Awaited<ReturnType<typeof generateLessons>>>
+    export type GenerateLessonsMutationBody = BodyType<GenerateLessonsInput>
+    export type GenerateLessonsMutationError = ErrorType<void>
+    export type GenerateLessonsMutationVariables = {data: BodyType<GenerateLessonsInput>}
+
+    /**
+ * @summary Generate lesson titles from course text
+ */
+export const useGenerateLessons = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateLessons>>, TError,GenerateLessonsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof generateLessons>>,
+        TError,
+        GenerateLessonsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGenerateLessonsMutationOptions(options), queryClient);
     }
 

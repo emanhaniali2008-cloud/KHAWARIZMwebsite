@@ -76,6 +76,32 @@ paths:
           description: Authentication required
         "502":
           description: Generation failed
+  /learning/lessons:
+    post:
+      operationId: generateLessons
+      tags: [learning]
+      summary: Generate lesson titles from course text
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateLessonsInput"
+      responses:
+        "200":
+          description: Generated lesson titles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LessonTitlesResult"
+        "400":
+          description: Invalid request
+        "401":
+          description: Authentication required
+        "502":
+          description: Generation failed
 components:
   securitySchemes:
     BearerAuth:
@@ -137,6 +163,23 @@ components:
           minLength: 1
           maxLength: 100000
       required: [text]
+    GenerateLessonsInput:
+      type: object
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 100000
+      required: [text]
+    LessonTitlesResult:
+      type: object
+      properties:
+        lessons:
+          type: array
+          items: { type: string, minLength: 1, maxLength: 120 }
+          minItems: 1
+          maxItems: 30
+      required: [lessons]
     QuizQuestion:
       type: object
       properties:

@@ -2,6 +2,8 @@ import { GoogleGenAI } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
 import { Router, type IRouter, type Request } from "express";
 import {
+  GenerateLessonsBody,
+  GenerateLessonsResponse,
   GenerateQuizBody,
   GenerateQuizResponse,
   GenerateReelsBody,
@@ -126,6 +128,29 @@ router.post("/learning/quiz", async (req, res): Promise<void> => {
     res.json(result);
   } catch (error) {
     req.log.error({ err: error }, "Quiz generation failed");
+    if (!res.headersSent) res.status(502).json({ error: publicErrorMessage(error) });
+  }
+});
+
+router.post("/learning/lessons", async (req, res): Promise<void> => {
+  try {
+    if (!await hasValidUser(req)) {
+      res.status(401).json({ error: "تسجيل الدخول مطلوب." });
+      return;
+    }
+    const input = GenerateLessonsBody.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ error: input.error.message });
+      return;
+    }
+    const content = await generateJson(
+      `Analyze this text and divide it into logical lessons. Use the same language as the text. Return ONLY a JSON array of strings (e.g., ["مقدمة","الأجيال","الوظائف"]). Text: <source_material>${input.data.text}</source_material>`,
+      ["gemini-3.8-flash", "gemini-3.5-flash-lite"],
+      25_000,
+    );
+    res.json(GenerateLessonsResponse.parse({ lessons: content }));
+  } catch (error) {
+    req.log.error({ err: error }, "Lesson title generation failed");
     if (!res.headersSent) res.status(502).json({ error: publicErrorMessage(error) });
   }
 });

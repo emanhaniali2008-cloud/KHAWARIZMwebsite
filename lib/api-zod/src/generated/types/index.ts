@@ -6,9 +6,11 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './generateLessonsInput';
 export * from './generateQuizInput';
 export * from './generateReelsInput';
 export * from './healthStatus';
+export * from './lessonTitlesResult';
 export * from './quizQuestion';
 export * from './quizQuestionsResult';
 export * from './reelCheckpoint';

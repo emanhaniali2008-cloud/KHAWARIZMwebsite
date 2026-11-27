@@ -60,6 +60,24 @@ export interface GenerateQuizInput {
   text: string;
 }
 
+export interface GenerateLessonsInput {
+  /**
+     * @minLength 1
+     * @maxLength 100000
+     */
+  text: string;
+}
+
+export interface LessonTitlesResult {
+  /**
+     * @minItems 1
+     * @maxItems 30
+     * @items.minLength 1
+     * @items.maxLength 120
+     */
+  lessons: string[];
+}
+
 export interface QuizQuestion {
   /** @minLength 1 */
   question: string;
