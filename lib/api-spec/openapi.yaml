@@ -87,6 +87,32 @@ paths:
           description: Authentication required
         "502":
           description: Generation failed
+  /learning/tutor:
+    post:
+      operationId: sendTutorMessage
+      tags: [learning]
+      summary: Generate a tutor chat response
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TutorMessageInput"
+      responses:
+        "200":
+          description: Tutor response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TutorReplyResult"
+        "400":
+          description: Invalid request
+        "401":
+          description: Authentication required
+        "502":
+          description: Generation failed
   /learning/quiz:
     post:
       operationId: generateQuiz
@@ -210,6 +236,21 @@ components:
           minLength: 1
           maxLength: 100000
       required: [text]
+    TutorMessageInput:
+      type: object
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 4000
+      required: [message]
+    TutorReplyResult:
+      type: object
+      properties:
+        reply:
+          type: string
+          minLength: 1
+      required: [reply]
     GenerateLessonsInput:
       type: object
       properties:

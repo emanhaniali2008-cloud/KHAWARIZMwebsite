@@ -405,6 +405,7 @@ function LibraryScreen() {
           <span className="subject-card-copy"><strong>{uploading ? 'جارٍ رفع الملف...' : 'إضافة مادة جديدة'}</strong><small>أضف منهجاً إلى مكتبتك</small></span>
         </button>
       </section>
+      <p className="text-red-500 text-xs">ملاحظات: ملفات PDF نصية فقط (غير ممسوحة ضوئياً أو بخط اليد). الحجم الأقصى 5 ميجابايت. تجنب الملفات التي تحتوي على لغتين معاً.</p>
     </div>
     <BottomNav />
   </main>;
@@ -1001,20 +1002,39 @@ function QuizScreen() {
 
 function TutorScreen() {
   const [input, setInput] = useState('');
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    { role: 'assistant', text: 'مرحباً سارة، أنا هنا لأساعدك على الفهم. ما الموضوع الذي يشغل بالك اليوم؟', time: '١٠:٣٢ ص' },
-    { role: 'user', text: 'ما الفرق بين الخلية النباتية والخلية الحيوانية؟', time: '١٠:٣٣ ص' },
-    { role: 'assistant', text: 'سؤال جميل! تخيّلي أن الخلية مدينة صغيرة. الخلية النباتية لها جدار قوي يحيط بها، مثل سور المدينة، وفيها بلاستيدات خضراء تساعدها على صنع غذائها من ضوء الشمس. أما الخلية الحيوانية فلا جدار لها ولا بلاستيدات.', time: '١٠:٣٣ ص' },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }); }, [messages]);
-  const sendMessage = (text: string) => {
+  const sendMessage = async (text: string) => {
     const clean = text.trim();
-    if (!clean) return;
+    if (!clean || sending) return;
     const now = new Date().toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' });
     setMessages((current) => [...current, { role: 'user', text: clean, time: now }]);
     setInput('');
-    window.setTimeout(() => setMessages((current) => [...current, { role: 'assistant', text: 'خلّينا نفكّر فيها معاً، خطوة خطوة. هل يمكنك أن تخبريني أي جزء تريدين أن نبدأ به؟', time: now }]), 550);
+    setSending(true);
+    try {
+      if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      if (!data.session) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const response = await fetch('/api/learning/tutor', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${data.session.access_token}`,
+        },
+        body: JSON.stringify({ message: clean }),
+      });
+      const payload = await readApiJson(response) as { reply?: string; error?: string };
+      if (!response.ok || !payload.reply) throw new Error(payload.error || 'تعذر إنشاء الرد.');
+      setMessages((current) => [...current, { role: 'assistant', text: payload.reply!, time: new Date().toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' }) }]);
+    } catch (error) {
+      console.error(error);
+      setMessages((current) => [...current, { role: 'assistant', text: `تعذر الحصول على رد: ${getErrorMessage(error)}`, time: now }]);
+    } finally {
+      setSending(false);
+    }
   };
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); sendMessage(input); };
   return <main className="tutor-page" dir="rtl">
@@ -1031,11 +1051,11 @@ function TutorScreen() {
       </div>)}
     </div>
     <div className="quick-prompts">
-      {['اشرحها ببساطة', 'أعطني مثالاً', 'اختبرني بسؤال'].map((prompt) => <button key={prompt} onClick={() => sendMessage(prompt)}>{prompt}</button>)}
+      {['اشرحها ببساطة', 'أعطني مثالاً', 'اختبرني بسؤال'].map((prompt) => <button key={prompt} disabled={sending} onClick={() => void sendMessage(prompt)}>{prompt}</button>)}
     </div>
     <form className="chat-compose" onSubmit={submit}>
-      <input value={input} onChange={(event) => setInput(event.target.value)} aria-label="اكتبي سؤالك" placeholder="اكتبي سؤالك هنا..." />
-      <button className="send-button" type="submit" aria-label="إرسال السؤال"><Send size={18} /></button>
+      <input value={input} onChange={(event) => setInput(event.target.value)} disabled={sending} aria-label="اكتبي سؤالك" placeholder="اكتبي سؤالك هنا..." />
+      <button className="send-button" type="submit" disabled={sending} aria-label="إرسال السؤال"><Send size={18} /></button>
     </form>
     <BottomNav />
   </main>;
@@ -1043,6 +1063,22 @@ function TutorScreen() {
 
 function WhiteboardScreen() {
   const [notes, setNotes] = useState('');
+  useEffect(() => {
+    try {
+      setNotes(localStorage.getItem('learning-whiteboard-notes') ?? '');
+    } catch (error) {
+      console.error('Whiteboard load error:', error);
+    }
+  }, []);
+  const saveNotes = () => {
+    try {
+      localStorage.setItem('learning-whiteboard-notes', notes);
+      window.alert('تم الحفظ بنجاح (تجريبي)');
+    } catch (error) {
+      console.error('Whiteboard save error:', error);
+      window.alert('تعذر حفظ الملاحظات.');
+    }
+  };
   return <main className="screen" dir="rtl">
     <ScreenHeader showBell={false} />
     <div className="page-wrap whiteboard-page">
@@ -1050,7 +1086,7 @@ function WhiteboardScreen() {
       <h1 className="page-title">السبورة</h1>
       <p className="welcome-copy">دوّن ملاحظاتك وأفكارك هنا.</p>
       <textarea className="whiteboard-notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="اكتب ملاحظاتك هنا..." aria-label="ملاحظات السبورة" />
-      <button className="whiteboard-save" onClick={() => window.alert('تم الحفظ بنجاح (تجريبي)')}>حفظ</button>
+      <button className="whiteboard-save" onClick={saveNotes}>حفظ</button>
     </div>
     <BottomNav />
   </main>;
@@ -1058,6 +1094,7 @@ function WhiteboardScreen() {
 
 function ProfileScreen() {
   const [profileName, setProfileName] = useState('');
+  const [profileStats, setProfileStats] = useState({ lessons: 0, points: 0, streak: 0 });
 
   useEffect(() => {
     let active = true;
@@ -1069,6 +1106,37 @@ function ProfileScreen() {
       const fullName = String(user?.user_metadata?.full_name ?? '').trim();
       const name = fullName || user?.email?.split('@')[0] || '';
       if (active) setProfileName(name);
+      if (!user) return;
+      const { data: rows, error: progressError } = await supabase
+        .from('user_progress')
+        .select('*')
+        .eq('user_id', user.id);
+      if (progressError) throw progressError;
+      const completedRows = (rows ?? []).filter((row) => row.status === 'completed');
+      const completedLessons = new Set(completedRows.map((row) => row.lesson_id).filter(Boolean));
+      const points = completedRows.reduce((total, row) => {
+        const rowPoints = Number(row.points ?? row.points_earned ?? row.score ?? 0);
+        return total + (Number.isFinite(rowPoints) ? rowPoints : 0);
+      }, 0);
+      const activityDates = new Set(completedRows.flatMap((row) =>
+        typeof row.created_at === 'string' ? [row.created_at.slice(0, 10)] : []
+      ));
+      const cursor = new Date();
+      cursor.setUTCHours(0, 0, 0, 0);
+      let dateKey = cursor.toISOString().slice(0, 10);
+      if (!activityDates.has(dateKey)) {
+        cursor.setUTCDate(cursor.getUTCDate() - 1);
+        dateKey = cursor.toISOString().slice(0, 10);
+      }
+      let streak = 0;
+      while (activityDates.has(dateKey)) {
+        streak += 1;
+        cursor.setUTCDate(cursor.getUTCDate() - 1);
+        dateKey = cursor.toISOString().slice(0, 10);
+      }
+      if (active) {
+        setProfileStats({ lessons: completedLessons.size, points, streak });
+      }
     };
     loadProfile().catch((error) => console.error(error));
     return () => { active = false; };
@@ -1096,9 +1164,9 @@ function ProfileScreen() {
       <span className="level-chip">المستوى ٥ · مستكشفة</span>
       <div className="profile-main"><div className="profile-avatar">{profileName.slice(0, 1) || '؟'}</div><div><div className="profile-name-row"><h1>{profileName || 'المستخدم'}</h1><button className="profile-edit-button" type="button" aria-label="تعديل الاسم" onClick={editProfileName}><Pencil size={14} /></button></div><p>تنمو بالمعرفة كل يوم</p></div></div>
       <div className="profile-stats">
-        <div className="profile-stat"><strong>١٢</strong><span>درساً مكتملاً</span></div>
-        <div className="profile-stat"><strong>٤</strong><span>أيام متتالية</span></div>
-        <div className="profile-stat"><strong>٣٨٠</strong><span>نقطة نمو</span></div>
+        <div className="profile-stat"><strong>{profileStats.lessons.toLocaleString('ar')}</strong><span>درساً مكتملاً</span></div>
+        <div className="profile-stat"><strong>{profileStats.streak.toLocaleString('ar')}</strong><span>أيام متتالية</span></div>
+        <div className="profile-stat"><strong>{profileStats.points.toLocaleString('ar')}</strong><span>نقطة نمو</span></div>
       </div>
     </section>
     <div className="section-head"><h2>نشاط هذا الأسبوع</h2><span>آخر ٧ أيام</span></div>

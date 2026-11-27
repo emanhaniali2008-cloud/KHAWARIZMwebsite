@@ -69,6 +69,19 @@ export interface GenerateQuizInput {
   text: string;
 }
 
+export interface TutorMessageInput {
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  message: string;
+}
+
+export interface TutorReplyResult {
+  /** @minLength 1 */
+  reply: string;
+}
+
 export interface GenerateLessonsInput {
   /**
      * @minLength 1

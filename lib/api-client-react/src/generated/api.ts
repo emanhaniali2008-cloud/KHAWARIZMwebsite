@@ -32,7 +32,9 @@ import type {
   HealthStatus,
   LessonTitlesResult,
   QuizQuestionsResult,
-  ReelScenesResult
+  ReelScenesResult,
+  TutorMessageInput,
+  TutorReplyResult
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -439,6 +441,94 @@ export const useGenerateReels = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getGenerateReelsMutationOptions(options), queryClient);
+    }
+
+export const getSendTutorMessageUrl = () => {
+
+
+
+
+  return `/api/learning/tutor`
+}
+
+/**
+ * @summary Generate a tutor chat response
+ */
+export const sendTutorMessage = async (tutorMessageInput: TutorMessageInput, options?: Parameters<typeof customFetch>[1]): Promise<TutorReplyResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TutorReplyResult>(getSendTutorMessageUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(tutorMessageInput)
+  }
+);}
+
+
+
+
+
+export const getSendTutorMessageMutationKey = () => ['sendTutorMessage'] as const;
+
+export const getSendTutorMessageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTutorMessage>>, TError,SendTutorMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendTutorMessage>>, TError,SendTutorMessageMutationVariables, TContext> => {
+
+const mutationKey = getSendTutorMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendTutorMessage>>, SendTutorMessageMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  sendTutorMessage(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendTutorMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendTutorMessage>>>
+    export type SendTutorMessageMutationBody = BodyType<TutorMessageInput>
+    export type SendTutorMessageMutationError = ErrorType<void>
+    export type SendTutorMessageMutationVariables = {data: BodyType<TutorMessageInput>}
+
+    /**
+ * @summary Generate a tutor chat response
+ */
+export const useSendTutorMessage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTutorMessage>>, TError,SendTutorMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendTutorMessage>>,
+        TError,
+        SendTutorMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendTutorMessageMutationOptions(options), queryClient);
     }
 
 export const getGenerateQuizUrl = () => {

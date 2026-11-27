@@ -17,3 +17,5 @@ export * from './quizQuestionsResult';
 export * from './reelCheckpoint';
 export * from './reelScene';
 export * from './reelScenesResult';
+export * from './tutorMessageInput';
+export * from './tutorReplyResult';

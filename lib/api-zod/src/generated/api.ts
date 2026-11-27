@@ -77,6 +77,25 @@ export const GenerateReelsResponse = zod.object({
 
 
 /**
+ * @summary Generate a tutor chat response
+ */
+export const sendTutorMessageBodyMessageMax = 4000;
+
+
+
+export const SendTutorMessageBody = zod.object({
+  "message": zod.string().min(1).max(sendTutorMessageBodyMessageMax)
+})
+
+
+
+
+export const SendTutorMessageResponse = zod.object({
+  "reply": zod.string().min(1)
+})
+
+
+/**
  * @summary Generate a five-question lesson quiz
  */
 export const generateQuizBodyTextMax = 100000;
