@@ -10,6 +10,8 @@ import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg
 import supabase from '@/lib/supabase.js';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
+type TutorDocument = { id: string; title: string; extracted_text: string | null };
+type ChatSession = { session_id: string; title: string; created_at: string };
 type ReelCheckpoint = { question: string; options: string[]; correctAnswer: string };
 type ReelScene = { scene: number; text_on_screen: string; narration: string; visual_keyword: string; checkpoint: ReelCheckpoint | null };
 type QuizQuestion = { question: string; options: string[]; correctAnswer: string; explanation: string };
@@ -1103,6 +1105,12 @@ function TutorScreen() {
   const routeSubjectId = (location.state as LessonRouteState | null)?.subjectId;
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [documents, setDocuments] = useState<TutorDocument[]>([]);
+  const [selectedDocumentId, setSelectedDocumentId] = useState(routeSubjectId ?? '');
+  const [chatSessions, setChatSessions] = useState<ChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState('');
+  const [activeSessionTitle, setActiveSessionTitle] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [limitReached, setLimitReached] = useState(false);
@@ -1113,54 +1121,97 @@ function TutorScreen() {
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }); }, [messages]);
   useEffect(() => {
     let active = true;
-    const loadHistory = async () => {
-      if (!supabase) return;
+    const loadTutorData = async () => {
+      setHistoryLoading(true);
+      setContextLoading(true);
+      if (!supabase) {
+        setHistoryLoading(false);
+        setContextLoading(false);
+        return;
+      }
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
-      if (!authData.user) return;
-      const { data: rows, error } = await supabase
-        .from('chat_messages')
-        .select('role,content,created_at')
-        .eq('user_id', authData.user.id)
-        .order('created_at', { ascending: true });
-      if (error) throw error;
+      if (!authData.user) {
+        setHistoryLoading(false);
+        setContextLoading(false);
+        return;
+      }
+      const [documentsResult, sessionsResult] = await Promise.all([
+        supabase.from('documents')
+          .select('id,title,extracted_text,created_at')
+          .eq('user_id', authData.user.id)
+          .order('created_at', { ascending: false }),
+        supabase.from('chat_messages')
+          .select('session_id,title,created_at')
+          .eq('user_id', authData.user.id)
+          .order('created_at', { ascending: false }),
+      ]);
+      if (documentsResult.error) throw documentsResult.error;
+      if (sessionsResult.error) throw sessionsResult.error;
       if (!active) return;
-      setMessages((rows ?? [])
-        .filter((row) => row.role === 'user' || row.role === 'assistant')
-        .map((row) => ({
-          role: row.role as ChatMessage['role'],
-          text: String(row.content ?? ''),
-          time: row.created_at
-            ? new Date(row.created_at).toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' })
-            : '',
-        })));
-    };
-    loadHistory()
-      .catch((error) => console.error('Chat history load error:', error))
-      .finally(() => { if (active) setHistoryLoading(false); });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => {
-    let active = true;
-    let subjectId = routeSubjectId;
-    if (!subjectId) {
+      const loadedDocuments = (documentsResult.data ?? []) as TutorDocument[];
+      setDocuments(loadedDocuments);
+      let preferredDocumentId = routeSubjectId ?? '';
+      if (!preferredDocumentId) {
+        try { preferredDocumentId = sessionStorage.getItem('learning-selected-document-id') ?? ''; } catch {}
+      }
+      if (!loadedDocuments.some((document) => document.id === preferredDocumentId)) {
+        preferredDocumentId = loadedDocuments[0]?.id ?? '';
+      }
+      setSelectedDocumentId(preferredDocumentId);
+      const selectedText = String(loadedDocuments.find((document) => document.id === preferredDocumentId)?.extracted_text ?? '');
+      try { assertReadablePdfText(selectedText); setContextText(selectedText); }
+      catch (error) { console.error('Tutor context load error:', error); setContextText(''); }
       try {
-        subjectId = sessionStorage.getItem('learning-selected-document-id') ?? undefined;
+        if (preferredDocumentId) sessionStorage.setItem('learning-selected-document-id', preferredDocumentId);
       } catch {}
-    }
-    if (!subjectId) {
-      setContextText('');
-      setContextLoading(false);
-      return () => { active = false; };
-    }
-    setContextLoading(true);
-    loadDocumentText(subjectId)
-      .then((text) => { if (active) setContextText(text); })
-      .catch((error) => {
-        console.error('Tutor context load error:', error);
-        if (active) setContextText('');
-      })
-      .finally(() => { if (active) setContextLoading(false); });
+      const sessions = new Map<string, ChatSession>();
+      for (const row of sessionsResult.data ?? []) {
+        if (row.session_id && !sessions.has(row.session_id)) {
+          sessions.set(row.session_id, {
+            session_id: row.session_id,
+            title: row.title || 'محادثة جديدة',
+            created_at: row.created_at,
+          });
+        } else if (row.session_id && row.created_at) {
+          const session = sessions.get(row.session_id);
+          if (session && row.created_at < session.created_at) {
+            sessions.set(row.session_id, { ...session, created_at: row.created_at });
+          }
+        }
+      }
+      const loadedSessions = [...sessions.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
+      setChatSessions(loadedSessions);
+      const latestSession = loadedSessions[0];
+      if (latestSession) {
+        setActiveSessionId(latestSession.session_id);
+        setActiveSessionTitle(latestSession.title);
+        const { data: rows, error } = await supabase
+          .from('chat_messages')
+          .select('role,content,created_at')
+          .eq('user_id', authData.user.id)
+          .eq('session_id', latestSession.session_id)
+          .order('created_at', { ascending: true });
+        if (error) throw error;
+        if (!active) return;
+        setMessages((rows ?? [])
+          .filter((row) => row.role === 'user' || row.role === 'assistant')
+          .map((row) => ({
+            role: row.role as ChatMessage['role'],
+            text: String(row.content ?? ''),
+            time: row.created_at
+              ? new Date(row.created_at).toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' })
+              : '',
+          })));
+      } else {
+        setActiveSessionId('');
+        setActiveSessionTitle('');
+        setMessages([]);
+      }
+    };
+    loadTutorData()
+      .catch((error) => console.error('Tutor data load error:', error))
+      .finally(() => { if (active) { setHistoryLoading(false); setContextLoading(false); } });
     return () => { active = false; };
   }, [routeSubjectId]);
   useEffect(() => {
@@ -1176,6 +1227,58 @@ function TutorScreen() {
     const interval = window.setInterval(updateCountdown, 1000);
     return () => window.clearInterval(interval);
   }, [limitReached]);
+  const selectDocument = (documentId: string) => {
+    const document = documents.find((item) => item.id === documentId);
+    setSelectedDocumentId(documentId);
+    const text = String(document?.extracted_text ?? '');
+    try {
+      assertReadablePdfText(text);
+      setContextText(text);
+    } catch (error) {
+      console.error('Tutor context load error:', error);
+      setContextText('');
+    }
+    try { sessionStorage.setItem('learning-selected-document-id', documentId); } catch {}
+  };
+  const openChatSession = async (session: ChatSession) => {
+    if (!supabase || sending) return;
+    setHistoryLoading(true);
+    try {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const { data, error } = await supabase.from('chat_messages')
+        .select('role,content,created_at')
+        .eq('user_id', authData.user.id)
+        .eq('session_id', session.session_id)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      setActiveSessionId(session.session_id);
+      setActiveSessionTitle(session.title);
+      setMessages((data ?? [])
+        .filter((row) => row.role === 'user' || row.role === 'assistant')
+        .map((row) => ({
+          role: row.role as ChatMessage['role'],
+          text: String(row.content ?? ''),
+          time: row.created_at
+            ? new Date(row.created_at).toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' })
+            : '',
+        })));
+      setHistoryOpen(false);
+    } catch (error) {
+      console.error('Chat session load error:', error);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+  const startNewChat = () => {
+    if (sending) return;
+    setMessages([]);
+    setActiveSessionId('');
+    setActiveSessionTitle('');
+    setInput('');
+    setHistoryOpen(false);
+  };
   const sendMessage = async (text: string) => {
     const clean = text.trim();
     if (!clean || sending || historyLoading || contextLoading || limitReached) return;
@@ -1183,11 +1286,31 @@ function TutorScreen() {
     setMessages((current) => [...current, { role: 'user', text: clean, time: now }]);
     setInput('');
     setSending(true);
+    let sessionId = activeSessionId;
+    let sessionTitle = activeSessionTitle;
+    if (!sessionId) {
+      sessionId = crypto.randomUUID();
+      sessionTitle = clean.slice(0, 30);
+      setActiveSessionId(sessionId);
+      setActiveSessionTitle(sessionTitle);
+      setChatSessions((current) => [
+        { session_id: sessionId, title: sessionTitle, created_at: new Date().toISOString() },
+        ...current,
+      ]);
+    }
     try {
       if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
       const { data, error } = await supabase.auth.getSession();
       if (error) throw error;
       if (!data.session) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const { error: userMessageSaveError } = await supabase.from('chat_messages').insert({
+        user_id: data.session.user.id,
+        role: 'user',
+        content: clean,
+        session_id: sessionId,
+        title: sessionTitle,
+      });
+      if (userMessageSaveError) console.error('Chat history save error:', userMessageSaveError);
       const response = await fetch('/api/learning/tutor', {
         method: 'POST',
         headers: {
@@ -1203,11 +1326,21 @@ function TutorScreen() {
       }
       if (!response.ok || !payload.reply) throw new Error(payload.error || 'تعذر إنشاء الرد.');
       const reply = payload.reply;
-      const { error: saveError } = await supabase.from('chat_messages').insert([
-        { user_id: data.session.user.id, role: 'user', content: clean },
-        { user_id: data.session.user.id, role: 'assistant', content: reply },
-      ]);
+      const { error: saveError } = await supabase.from('chat_messages').insert({
+        user_id: data.session.user.id,
+        role: 'assistant',
+        content: reply,
+        session_id: sessionId,
+        title: sessionTitle,
+      });
       if (saveError) console.error('Chat history save error:', saveError);
+      setChatSessions((current) => {
+        const existing = current.find((session) => session.session_id === sessionId);
+        return [
+          { session_id: sessionId, title: sessionTitle, created_at: existing?.created_at ?? new Date().toISOString() },
+          ...current.filter((session) => session.session_id !== sessionId),
+        ].sort((a, b) => b.created_at.localeCompare(a.created_at));
+      });
       setMessages((current) => [...current, { role: 'assistant', text: reply, time: new Date().toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' }) }]);
     } catch (error) {
       console.error(error);
@@ -1223,9 +1356,56 @@ function TutorScreen() {
   return <main className="tutor-page" dir="rtl">
     <header className="tutor-header">
       <div className="tutor-avatar"><Sparkles size={22} /></div>
-      <div><h1>المعلّم الذكي</h1><p>رفيقك في رحلة التعلّم</p></div><span className="online-dot" title="متاح الآن" />
-      <button className="icon-button" aria-label="خيارات المحادثة"><MoreHorizontal size={20} /></button>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <h1>المعلّم الذكي</h1>
+        <p>رفيقك في رحلة التعلّم</p>
+        <select
+          aria-label="اختر المادة للمحادثة"
+          value={selectedDocumentId}
+          onChange={(event) => selectDocument(event.target.value)}
+          disabled={contextLoading || documents.length === 0}
+          style={{ display: 'block', maxWidth: 170, marginTop: 5, border: '1px solid #e6ddce', borderRadius: 8, background: '#fffdf8', color: '#183d32', padding: '4px 8px', fontSize: 11 }}
+        >
+          {documents.length === 0
+            ? <option value="">لا توجد مواد</option>
+            : documents.map((document) => <option value={document.id} key={document.id}>{document.title}</option>)}
+        </select>
+      </div>
+      <span className="online-dot" title="متاح الآن" />
+      <button className="icon-button" aria-label="سجل المحادثات" onClick={() => setHistoryOpen(true)}><MoreHorizontal size={20} /></button>
     </header>
+    {historyOpen && <div className="fixed inset-0 z-[100] bg-black/40" role="presentation" onClick={() => setHistoryOpen(false)}>
+      <aside
+        className="absolute right-0 top-0 flex h-full w-80 max-w-[88vw] flex-col bg-[#F5F1E7] p-4 shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="سجل المحادثات"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="m-0 text-base font-semibold text-[#183D32]">سجل المحادثات</h2>
+          <button className="icon-button" aria-label="إغلاق السجل" onClick={() => setHistoryOpen(false)}><X size={18} /></button>
+        </div>
+        <button
+          className="mb-3 flex items-center justify-center gap-2 rounded-xl bg-[#183D32] px-3 py-3 text-sm font-semibold text-white"
+          disabled={sending}
+          onClick={startNewChat}
+        ><Plus size={17} /> محادثة جديدة</button>
+        <div className="flex-1 space-y-2 overflow-y-auto">
+          {chatSessions.length === 0
+            ? <p className="py-6 text-center text-xs text-[#789477]">لا توجد محادثات سابقة</p>
+            : chatSessions.map((session) => <button
+              key={session.session_id}
+              className={`w-full rounded-xl border px-3 py-3 text-right ${activeSessionId === session.session_id ? 'border-[#789477] bg-white' : 'border-[#e7dece] bg-[#fffdf8]'}`}
+              disabled={historyLoading || sending}
+              onClick={() => void openChatSession(session)}
+            >
+              <span className="block truncate text-sm font-medium text-[#183D32]">{session.title}</span>
+              <span className="mt-1 block text-[10px] text-[#789477]">{new Date(session.created_at).toLocaleDateString('ar')}</span>
+            </button>)}
+        </div>
+      </aside>
+    </div>}
     <div className="chat-scroll" ref={scrollRef}>
       <div className="chat-date">اليوم</div>
       {messages.map((message, index) => <div className={`chat-row ${message.role === 'user' ? 'user' : ''}`} key={`${index}-${message.time}`}>
