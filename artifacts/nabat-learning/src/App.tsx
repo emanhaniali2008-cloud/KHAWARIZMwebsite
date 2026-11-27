@@ -64,7 +64,7 @@ function LibraryScreen() {
   const [uploading, setUploading] = useState(false);
   const [documents, setDocuments] = useState<{ id: string; title: string }[]>([]);
   const [loadingDocuments, setLoadingDocuments] = useState(true);
-  const [documentsError, setDocumentsError] = useState(false);
+  const [documentsError, setDocumentsError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -82,8 +82,11 @@ function LibraryScreen() {
       if (active) setDocuments(data ?? []);
     };
     loadDocuments().catch((error) => {
-      console.error(error);
-      if (active) setDocumentsError(true);
+      console.error("Supabase Fetch Error:", error);
+      const message = error && typeof error === 'object' && 'message' in error
+        ? String(error.message || JSON.stringify(error))
+        : error instanceof Error ? error.message : String(error);
+      if (active) setDocumentsError(`تعذر تحميل المواد: ${message}`);
     }).finally(() => {
       if (active) setLoadingDocuments(false);
     });
@@ -174,7 +177,7 @@ function LibraryScreen() {
       <input ref={fileInput} className="hidden-file-input" type="file" accept=".pdf,application/pdf" onChange={uploadPdf} />
       <section className={`subject-grid ${!loadingDocuments && documents.length === 0 ? 'empty' : ''}`} aria-label="المواد الدراسية">
         {loadingDocuments && <p className="library-status">جارٍ تحميل المواد...</p>}
-        {documentsError && <p className="library-status error">تعذر تحميل المواد. حاول تحديث الصفحة.</p>}
+        {documentsError && <p className="library-status error">{documentsError}</p>}
         {documents.map((document) => (
           <div className="subject-card-wrap" key={document.id}>
             <Link className="subject-card subject-card-link" to={`/map/${document.id}`}>
