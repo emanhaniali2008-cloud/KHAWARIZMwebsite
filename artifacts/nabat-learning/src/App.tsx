@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  Atom, Award, BookOpen, Bookmark, ChevronLeft, CircleHelp, Edit3, Heart, Library,
+  Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library,
   MessageSquare, MoreHorizontal, Pencil, Play, Plus, Send, Sparkles, User,
   Volume2, X, type LucideIcon,
 } from 'lucide-react';
@@ -12,9 +12,39 @@ import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg
 import supabase from '@/lib/supabase.js';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
+type ReelCheckpoint = { question: string; options: string[]; correctAnswer: string };
+type ReelScene = { scene: number; text_on_screen: string; narration: string; checkpoint: ReelCheckpoint | null };
+type QuizQuestion = { question: string; options: string[]; correctAnswer: string; explanation: string };
+type LessonRouteState = { from?: string; subjectId?: string; lessonId?: string; lessonTitle?: string };
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : JSON.stringify(error) || String(error);
+
+async function loadDocumentText(subjectId?: string) {
+  if (!supabase || !subjectId) return '';
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) return '';
+  const { data, error } = await supabase
+    .from('documents')
+    .select('extracted_text')
+    .eq('id', subjectId)
+    .eq('user_id', authData.user.id)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.extracted_text ?? '';
+}
+
+function makeLessonId(subjectId: string, index: number) {
+  const source = `${subjectId}:lesson:${index + 1}`;
+  const seeds = [2166136261, 2246822519, 3266489917, 668265263];
+  const hex = seeds.map((seed) => {
+    let hash = seed;
+    for (let i = 0; i < source.length; i += 1) hash = Math.imul(hash ^ source.charCodeAt(i), 16777619);
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  }).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 
 const navigation: { label: string; route: string; icon: LucideIcon; key: string }[] = [
   { label: 'المكتبة', route: '/', icon: Library, key: 'library' },
@@ -222,6 +252,9 @@ function LibraryScreen() {
 function MapScreen() {
   const { subjectId } = useParams();
   const [subjectTitle, setSubjectTitle] = useState('');
+  const [lessonText, setLessonText] = useState('');
+  const [completedLessons, setCompletedLessons] = useState<string[]>([]);
+  const [lessonTitles, setLessonTitles] = useState<Record<string, string>>({});
   const navigate = useNavigate();
   const location = useLocation();
   useEffect(() => {
@@ -231,14 +264,36 @@ function MapScreen() {
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!authData.user) return;
-      const { data, error } = await supabase
+      const [subjectResult, progressResult] = await Promise.all([
+        supabase
         .from('documents')
-        .select('title')
+        .select('title,extracted_text')
         .eq('id', subjectId)
         .eq('user_id', authData.user.id)
-        .maybeSingle();
-      if (error) throw error;
-      if (active) setSubjectTitle(data?.title ?? '');
+        .maybeSingle(),
+        supabase
+          .from('user_progress')
+          .select('lesson_id')
+          .eq('user_id', authData.user.id)
+          .eq('status', 'completed'),
+      ]);
+      if (subjectResult.error) throw subjectResult.error;
+      if (active) {
+        setSubjectTitle(subjectResult.data?.title ?? '');
+        setLessonText(subjectResult.data?.extracted_text ?? '');
+      }
+      if (progressResult.error) {
+        console.error(progressResult.error);
+      } else if (active) {
+        setCompletedLessons((progressResult.data ?? []).map((row) => row.lesson_id));
+      }
+      if (active) {
+        try {
+          setLessonTitles(JSON.parse(localStorage.getItem(`lesson-titles:${subjectId}`) ?? '{}'));
+        } catch {
+          setLessonTitles({});
+        }
+      }
     };
     loadSubject().catch((error) => console.error(error));
     return () => { active = false; };
@@ -260,14 +315,42 @@ function MapScreen() {
             <path className="path-edge" d="M92 340 C80 292 198 302 238 257 C280 209 139 208 114 166 C87 120 215 121 235 84 C251 54 178 34 126 16" />
             <path d="M92 340 C80 292 198 302 238 257 C280 209 139 208 114 166 C87 120 215 121 235 84 C251 54 178 34 126 16" />
           </svg>
-          {lessonData.map(({ title, time, position }, index) => (
-            <div key={title}>
-              <button className={`map-node map-position-${position} ${index === 0 ? 'done' : 'current'}`} onClick={() => navigate('/reels', { state: { from: location.pathname } })} aria-label={`فتح ${title}`}>
-                <BookOpen />
+          {lessonData.map(({ title, time, position }, index) => {
+            const lessonId = makeLessonId(subjectId ?? '', index);
+            const displayedTitle = lessonTitles[lessonId] || title;
+            const completed = completedLessons.includes(lessonId);
+            const editTitle = () => {
+              const next = window.prompt('اكتب اسم الدرس', displayedTitle)?.trim();
+              if (!next) return;
+              const updated = { ...lessonTitles, [lessonId]: next };
+              setLessonTitles(updated);
+              localStorage.setItem(`lesson-titles:${subjectId}`, JSON.stringify(updated));
+            };
+            return <div key={lessonId}>
+              <button
+                className={`map-node map-position-${position} ${completed ? 'done' : 'current'}`}
+                onClick={() => {
+                  if (!lessonText.trim()) {
+                    window.alert('الرجاء رفع مادة أولاً');
+                    return;
+                  }
+                  navigate('/reels', { state: {
+                    from: location.pathname,
+                    subjectId,
+                    lessonId,
+                    lessonTitle: displayedTitle,
+                  } });
+                }}
+                aria-label={`فتح ${displayedTitle}`}
+              >
+                {completed ? <CheckCircle2 /> : <BookOpen />}
               </button>
-              <div className={`node-label map-label-${position}`}>{title}<small>{time}</small></div>
-            </div>
-          ))}
+              <div className={`node-label map-label-${position}`}>
+                <span>{displayedTitle}<small>{time}</small></span>
+                <button className="map-lesson-edit" type="button" aria-label={`تعديل ${displayedTitle}`} onClick={editTitle}><Pencil size={12} /></button>
+              </div>
+            </div>;
+          })}
           <div className="add-lesson-node">
             <button className="map-node map-position-add add-node" onClick={() => window.alert('قريباً: إضافة درس جديد')} aria-label="إضافة درس جديد"><Plus /></button>
             <div className="node-label map-label-add">إضافة درس</div>
@@ -283,21 +366,265 @@ function ReelsScreen() {
   const [liked, setLiked] = useState(false);
   const [saved, setSaved] = useState(false);
   const [playing, setPlaying] = useState(true);
+  const [scenes, setScenes] = useState<ReelScene[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [activeScene, setActiveScene] = useState(0);
+  const [progress, setProgress] = useState(0);
+  const [checkpointPassed, setCheckpointPassed] = useState(false);
+  const [answerError, setAnswerError] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
-  const returnTo = (location.state as { from?: string } | null)?.from ?? '/map/math';
-  return <main className="reels-screen" dir="rtl">
-    <div className="reel-art" aria-hidden="true"><div className="reel-orbit" /><div className="reel-core" /></div>
-    <div className="reel-top"><button className="icon-button" aria-label="الصوت"><Volume2 size={19} /></button><div className="brand"><img src={logo} alt="" className="brand-mark" /><span className="brand-name">لحظة تعلّم</span></div></div>
+  const routeState = location.state as LessonRouteState | null;
+  const returnTo = routeState?.from ?? '/';
+  const checkpoint = scenes[activeScene]?.checkpoint ?? null;
+  const checkpointLocked = Boolean(checkpoint && !checkpointPassed);
+
+  useEffect(() => {
+    let active = true;
+    const generate = async () => {
+      const text = (await loadDocumentText(routeState?.subjectId)).trim();
+      if (!text) {
+        window.alert('الرجاء رفع مادة أولاً');
+        navigate(returnTo, { replace: true });
+        return;
+      }
+      if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!data.session) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const response = await fetch('/api/learning/reels', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${data.session.access_token}`,
+        },
+        body: JSON.stringify({ text }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'تعذر إنشاء المقاطع.');
+      const result = payload as { scenes: ReelScene[] };
+      if (result.scenes.length !== 3 || !result.scenes[1]?.checkpoint) {
+        throw new Error('استجابة المقاطع غير مكتملة.');
+      }
+      if (active) {
+        setScenes(result.scenes);
+        setLoading(false);
+      }
+    };
+    setLoading(true);
+    setError('');
+    generate().catch((cause) => {
+      if (active) {
+        setError(getErrorMessage(cause));
+        setLoading(false);
+      }
+    });
+    return () => { active = false; };
+  }, [attempt, navigate, returnTo, routeState?.subjectId]);
+
+  useEffect(() => {
+    if (!scenes.length || loading || !playing || checkpointLocked || activeScene >= scenes.length - 1) return;
+    const started = Date.now();
+    setProgress(0);
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - started;
+      setProgress(Math.min(100, (elapsed / 15000) * 100));
+      if (elapsed >= 15000) {
+        window.clearInterval(timer);
+        const nextScene = activeScene + 1;
+        containerRef.current?.scrollTo({ top: nextScene * containerRef.current.clientHeight, behavior: 'smooth' });
+        setActiveScene(nextScene);
+        setCheckpointPassed(false);
+      }
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [activeScene, checkpointLocked, loading, playing, scenes]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    container.style.overflowY = checkpointLocked ? 'hidden' : 'auto';
+  }, [checkpointLocked]);
+
+  const handleScroll = () => {
+    const container = containerRef.current;
+    if (!container) return;
+    const next = Math.round(container.scrollTop / container.clientHeight);
+    if (next > activeScene && scenes[activeScene]?.checkpoint && !checkpointPassed) {
+      container.scrollTo({ top: activeScene * container.clientHeight });
+      return;
+    }
+    if (next !== activeScene && scenes[next]) {
+      setActiveScene(next);
+      setCheckpointPassed(false);
+      setProgress(0);
+    }
+  };
+
+  if (loading || error || !scenes.length) return <main className="reels-screen reel-state" dir="rtl">
     <button className="reel-close" aria-label="إغلاق والعودة للمسار" onClick={() => navigate(returnTo)}><X size={20} /></button>
-    <button className="reel-center-play" aria-label={playing ? 'إيقاف المقطع' : 'تشغيل المقطع'} onClick={() => setPlaying(!playing)}>{playing ? null : <Play size={23} fill="currentColor" />}</button>
-    <aside className="reel-actions">
-      <button className={`reel-action ${liked ? 'selected' : ''}`} onClick={() => setLiked(!liked)} aria-label={liked ? 'إزالة الإعجاب' : 'إعجاب'}><Heart fill={liked ? 'currentColor' : 'none'} /><span>{liked ? '١٫٣ ألف' : '١٫٢ ألف'}</span></button>
-      <button className={`reel-action ${saved ? 'selected' : ''}`} onClick={() => setSaved(!saved)} aria-label={saved ? 'إزالة من المحفوظات' : 'حفظ المقطع'}><Bookmark fill={saved ? 'currentColor' : 'none'} /><span>{saved ? 'تم الحفظ' : 'حفظ'}</span></button>
-      <button className="reel-action" onClick={() => setPlaying(!playing)} aria-label="تشغيل المقطع"><Volume2 /><span>الصوت</span></button>
-    </aside>
-    <div className="reel-content"><span className="reel-tag">علوم · ٤٥ ثانية</span><h1>لماذا تضيء النجوم؟</h1><p>في قلب كل نجم، حكاية طاقة تبدأ من ذرات صغيرة… اكتشفي كيف يولد الضوء.</p><div style={{ marginTop: 12, fontSize: 11, color: '#e6dfce' }}>خوارزم للعلوم · #فضول_علمي</div></div>
-    <div className="reel-progress" aria-label="تقدم المقطع"><span /></div>
+    <div className="reel-state-card">{loading ? 'جارٍ إعداد المقاطع التعليمية...' : <><p>{error}</p><button className="modal-primary" onClick={() => setAttempt((value) => value + 1)}>إعادة المحاولة</button></>}</div>
+  </main>;
+
+  const progressWidth = activeScene === scenes.length - 1 ? 100 : ((activeScene + progress / 100) / scenes.length) * 100;
+  return <>
+    <div className="reel-top-progress"><span style={{ width: `${progressWidth}%` }} /></div>
+    <main className="reels-screen reel-scroll" dir="rtl" ref={containerRef} onScroll={handleScroll}>
+      {scenes.map((scene, index) => <section className="reel-slide" key={scene.scene}>
+        <div className="reel-art" aria-hidden="true"><div className="reel-orbit" /><div className="reel-core" /></div>
+        <div className="reel-top"><button className="icon-button" aria-label="الصوت"><Volume2 size={19} /></button><div className="brand"><img src={logo} alt="" className="brand-mark" /><span className="brand-name">لحظة تعلّم</span></div></div>
+        <button className="reel-close" aria-label="إغلاق والعودة للمسار" onClick={() => navigate(returnTo)}><X size={20} /></button>
+        <button className="reel-center-play" aria-label={playing ? 'إيقاف المقطع' : 'تشغيل المقطع'} onClick={() => setPlaying(!playing)}>{playing ? null : <Play size={23} fill="currentColor" />}</button>
+        <aside className="reel-actions">
+          <button className={`reel-action ${liked ? 'selected' : ''}`} onClick={() => setLiked(!liked)} aria-label={liked ? 'إزالة الإعجاب' : 'إعجاب'}><Heart fill={liked ? 'currentColor' : 'none'} /><span>{liked ? '١٫٣ ألف' : '١٫٢ ألف'}</span></button>
+          <button className={`reel-action ${saved ? 'selected' : ''}`} onClick={() => setSaved(!saved)} aria-label={saved ? 'إزالة من المحفوظات' : 'حفظ المقطع'}><Bookmark fill={saved ? 'currentColor' : 'none'} /><span>{saved ? 'تم الحفظ' : 'حفظ'}</span></button>
+          <button className="reel-action" onClick={() => setPlaying(!playing)} aria-label="تشغيل المقطع"><Volume2 /><span>الصوت</span></button>
+        </aside>
+        <div className="reel-content">
+          <span className="reel-tag">{routeState?.lessonTitle || 'لحظة تعلّم'} · المشهد {index + 1}</span>
+          <h1>{scene.text_on_screen}</h1><p>{scene.narration}</p>
+        </div>
+        <div className="reel-progress" aria-label="تقدم المشهد"><span style={{ width: `${index === activeScene ? progress : index < activeScene ? 100 : 0}%` }} /></div>
+        {index === scenes.length - 1 && activeScene === index && <button className="finish-lesson-button" onClick={() => navigate('/quiz', { state: routeState })}>إنهاء الدرس</button>}
+      </section>)}
+      {checkpointLocked && checkpoint && <div className="modal-backdrop checkpoint-backdrop">
+        <section className="lesson-modal checkpoint-modal" role="dialog" aria-modal="true" aria-labelledby="checkpoint-title">
+          <div className="modal-symbol"><CircleHelp /></div>
+          <h2 id="checkpoint-title">{checkpoint.question}</h2>
+          <p>أجيبي بشكل صحيح لمتابعة المشاهدة.</p>
+          <div className="checkpoint-options">{checkpoint.options.map((option) => <button key={option} onClick={() => {
+            if (option === checkpoint.correctAnswer) {
+              setCheckpointPassed(true);
+              setAnswerError(false);
+            } else setAnswerError(true);
+          }}>{option}</button>)}</div>
+          {answerError && <p className="checkpoint-error" role="alert">إجابة غير صحيحة، حاولي مرة أخرى.</p>}
+        </section>
+      </div>}
+    </main>
+  </>;
+}
+
+function QuizScreen() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const routeState = location.state as LessonRouteState | null;
+  const [questions, setQuestions] = useState<QuizQuestion[]>([]);
+  const [answers, setAnswers] = useState<Record<number, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [submitted, setSubmitted] = useState(false);
+  const [score, setScore] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const generate = async () => {
+      const text = (await loadDocumentText(routeState?.subjectId)).trim();
+      if (!text) {
+        window.alert('الرجاء رفع مادة أولاً');
+        navigate(routeState?.from ?? '/', { replace: true });
+        return;
+      }
+      if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!data.session) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const response = await fetch('/api/learning/quiz', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${data.session.access_token}`,
+        },
+        body: JSON.stringify({ text }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'تعذر إنشاء الاختبار.');
+      const result = payload as { questions: QuizQuestion[] };
+      if (result.questions.length !== 5) throw new Error('الاختبار لم يكتمل.');
+      if (active) {
+        setQuestions(result.questions);
+        setLoading(false);
+      }
+    };
+    setLoading(true);
+    setError('');
+    generate().catch((cause) => {
+      if (active) {
+        setError(getErrorMessage(cause));
+        setLoading(false);
+      }
+    });
+    return () => { active = false; };
+  }, [attempt, navigate, routeState?.subjectId, routeState?.from]);
+
+  const submitQuiz = async () => {
+    if (Object.keys(answers).length !== questions.length || !routeState?.lessonId) return;
+    setBusy(true);
+    try {
+      if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const { data: existing, error: lookupError } = await supabase
+        .from('user_progress')
+        .select('lesson_id')
+        .eq('user_id', authData.user.id)
+        .eq('lesson_id', routeState.lessonId)
+        .eq('status', 'completed')
+        .limit(1);
+      if (lookupError) throw lookupError;
+      if (!existing?.length) {
+        const { error: insertError } = await supabase.from('user_progress').insert({
+          user_id: authData.user.id,
+          lesson_id: routeState.lessonId,
+          status: 'completed',
+        });
+        if (insertError) throw insertError;
+      }
+      setScore(questions.reduce((total, question, index) => total + Number(answers[index] === question.correctAnswer), 0));
+      setSubmitted(true);
+    } catch (cause) {
+      console.error('Progress save error:', cause);
+      window.alert(`تعذر حفظ التقدم: ${getErrorMessage(cause)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <main className="quiz-screen" dir="rtl">
+    <header className="quiz-header">
+      <button className="icon-button" aria-label="العودة للمسار" onClick={() => navigate(routeState?.from ?? '/') }><X size={20} /></button>
+      <div><span className="eyebrow">اختبار الدرس</span><h1>{routeState?.lessonTitle || 'مراجعة سريعة'}</h1></div>
+      <span className="quiz-count">{submitted ? `${score}/5` : `${Object.keys(answers).length}/5`}</span>
+    </header>
+    {loading ? <p className="quiz-message">جارٍ إعداد الاختبار...</p> : error ? <section className="quiz-message"><p>{error}</p><button className="modal-primary" onClick={() => setAttempt((value) => value + 1)}>إعادة المحاولة</button></section> : <>
+      <div className="quiz-scroll">
+        {questions.map((question, index) => <section className="quiz-question" key={`${index}-${question.question}`}>
+          <div className="quiz-question-number">السؤال {index + 1}</div>
+          <h2>{question.question}</h2>
+          <div className="quiz-options">{question.options.map((option) => {
+            const selected = answers[index] === option;
+            const correct = submitted && option === question.correctAnswer;
+            const wrong = submitted && selected && !correct;
+            return <button
+              className={`${selected ? 'selected' : ''} ${correct ? 'correct' : ''} ${wrong ? 'wrong' : ''}`}
+              key={option}
+              disabled={submitted}
+              onClick={() => setAnswers((current) => ({ ...current, [index]: option }))}
+            >{option}</button>;
+          })}</div>
+          {submitted && <p className="quiz-explanation">{question.explanation}</p>}
+        </section>)}
+      </div>
+      {submitted
+        ? <footer className="quiz-footer"><p>أحسنتِ، أُضيف الدرس إلى تقدمك.</p><button className="modal-primary" onClick={() => navigate(routeState?.from ?? '/')}>العودة إلى المسار</button></footer>
+        : <footer className="quiz-footer"><button className="modal-primary" disabled={busy || Object.keys(answers).length !== questions.length} onClick={submitQuiz}>{busy ? 'جارٍ حفظ التقدم...' : 'إرسال الإجابات وإكمال الدرس'}</button></footer>}
+    </>}
   </main>;
 }
 
@@ -515,6 +842,7 @@ function App() {
         <Route path="/" element={<LibraryScreen />} />
         <Route path="/map/:subjectId" element={<MapScreen />} />
         <Route path="/reels" element={<ReelsScreen />} />
+        <Route path="/quiz" element={<QuizScreen />} />
         <Route path="/tutor" element={<TutorScreen />} />
         <Route path="/whiteboard" element={<WhiteboardScreen />} />
         <Route path="/profile" element={<ProfileScreen />} />
