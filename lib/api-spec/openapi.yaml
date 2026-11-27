@@ -111,6 +111,17 @@ paths:
           description: Invalid request
         "401":
           description: Authentication required
+        "429":
+          description: Daily message limit reached
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    enum: [limit_reached]
+                required: [error]
         "502":
           description: Generation failed
   /learning/quiz:

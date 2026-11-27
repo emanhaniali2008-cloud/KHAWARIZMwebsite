@@ -422,6 +422,7 @@ function LibraryScreen() {
         </button>
       </section>
       <p className="text-red-500 text-xs">ملاحظات: ملفات PDF نصية فقط (غير ممسوحة ضوئياً أو بخط اليد). الحجم الأقصى 5 ميجابايت. تجنب الملفات التي تحتوي على لغتين معاً.</p>
+      <p className="text-xs text-gray-500 text-center mt-4">ملاحظة: هذه نسخة تجريبية. هناك خلل في الصوت حالياً، ولم نتمكن من توليد فيديو حقيقي، ولكن تمت محاكاة الريلز باستخدام الصور والنصوص.</p>
     </div>
     <BottomNav />
   </main>;
@@ -913,6 +914,7 @@ function ReelsScreen() {
         </div>
         <div className="reel-progress" aria-label="تقدم المشهد"><span style={{ width: `${index === activeScene ? progress : index < activeScene ? 100 : 0}%` }} /></div>
         {index === scenes.length - 1 && activeScene === index && <button className="finish-lesson-button" onClick={() => navigate('/quiz', { state: routeState })}>إنهاء الدرس</button>}
+        {index === activeScene && <p className="text-xs text-gray-300 opacity-70 text-center pb-4 reel-trial-note" style={{ position: 'absolute', right: 12, bottom: 0, left: 12 }}>ملاحظة: هذه نسخة تجريبية. هناك خلل في الصوت حالياً، ولم نتمكن من توليد فيديو حقيقي، ولكن تمت محاكاة الريلز باستخدام الصور والنصوص.</p>}
       </section>;
       })}
       {checkpointLocked && checkpoint && <div className="modal-backdrop checkpoint-backdrop">
@@ -1102,10 +1104,42 @@ function TutorScreen() {
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sending, setSending] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [limitReached, setLimitReached] = useState(false);
+  const [secondsUntilReset, setSecondsUntilReset] = useState(0);
   const [contextText, setContextText] = useState('');
   const [contextLoading, setContextLoading] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }); }, [messages]);
+  useEffect(() => {
+    let active = true;
+    const loadHistory = async () => {
+      if (!supabase) return;
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) return;
+      const { data: rows, error } = await supabase
+        .from('chat_messages')
+        .select('role,content,created_at')
+        .eq('user_id', authData.user.id)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      if (!active) return;
+      setMessages((rows ?? [])
+        .filter((row) => row.role === 'user' || row.role === 'assistant')
+        .map((row) => ({
+          role: row.role as ChatMessage['role'],
+          text: String(row.content ?? ''),
+          time: row.created_at
+            ? new Date(row.created_at).toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' })
+            : '',
+        })));
+    };
+    loadHistory()
+      .catch((error) => console.error('Chat history load error:', error))
+      .finally(() => { if (active) setHistoryLoading(false); });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     let active = true;
     let subjectId = routeSubjectId;
@@ -1129,9 +1163,22 @@ function TutorScreen() {
       .finally(() => { if (active) setContextLoading(false); });
     return () => { active = false; };
   }, [routeSubjectId]);
+  useEffect(() => {
+    if (!limitReached) return;
+    const updateCountdown = () => {
+      const midnight = new Date();
+      midnight.setUTCHours(24, 0, 0, 0);
+      const remaining = Math.max(0, Math.ceil((midnight.getTime() - Date.now()) / 1000));
+      setSecondsUntilReset(remaining);
+      if (remaining === 0) setLimitReached(false);
+    };
+    updateCountdown();
+    const interval = window.setInterval(updateCountdown, 1000);
+    return () => window.clearInterval(interval);
+  }, [limitReached]);
   const sendMessage = async (text: string) => {
     const clean = text.trim();
-    if (!clean || sending || contextLoading) return;
+    if (!clean || sending || historyLoading || contextLoading || limitReached) return;
     const now = new Date().toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' });
     setMessages((current) => [...current, { role: 'user', text: clean, time: now }]);
     setInput('');
@@ -1150,8 +1197,18 @@ function TutorScreen() {
         body: JSON.stringify({ message: clean, extracted_text: contextText }),
       });
       const payload = await readApiJson(response) as { reply?: string; error?: string };
+      if (response.status === 429 || payload.error === 'limit_reached') {
+        setLimitReached(true);
+        return;
+      }
       if (!response.ok || !payload.reply) throw new Error(payload.error || 'تعذر إنشاء الرد.');
-      setMessages((current) => [...current, { role: 'assistant', text: payload.reply!, time: new Date().toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' }) }]);
+      const reply = payload.reply;
+      const { error: saveError } = await supabase.from('chat_messages').insert([
+        { user_id: data.session.user.id, role: 'user', content: clean },
+        { user_id: data.session.user.id, role: 'assistant', content: reply },
+      ]);
+      if (saveError) console.error('Chat history save error:', saveError);
+      setMessages((current) => [...current, { role: 'assistant', text: reply, time: new Date().toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' }) }]);
     } catch (error) {
       console.error(error);
       setMessages((current) => [...current, { role: 'assistant', text: `تعذر الحصول على رد: ${getErrorMessage(error)}`, time: now }]);
@@ -1160,6 +1217,9 @@ function TutorScreen() {
     }
   };
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); sendMessage(input); };
+  const countdown = [Math.floor(secondsUntilReset / 3600), Math.floor((secondsUntilReset % 3600) / 60), secondsUntilReset % 60]
+    .map((value) => value.toLocaleString('ar', { minimumIntegerDigits: 2, useGrouping: false }))
+    .join(':');
   return <main className="tutor-page" dir="rtl">
     <header className="tutor-header">
       <div className="tutor-avatar"><Sparkles size={22} /></div>
@@ -1173,12 +1233,16 @@ function TutorScreen() {
         <div className="chat-bubble">{message.text}<span className="chat-time">{message.time}</span></div>
       </div>)}
     </div>
+    {limitReached && <div className="chat-limit-message text-xs text-red-700 text-center bg-red-50 rounded-xl px-3 py-2 mx-4 mb-2" role="alert">
+      <p>لقد وصلت للحد الأقصى للرسائل اليوم (20 رسالة). يرجى المحاولة غداً.</p>
+      <span>الوقت المتبقي: {countdown}</span>
+    </div>}
     <div className="quick-prompts">
-      {['اشرحها ببساطة', 'أعطني مثالاً', 'اختبرني بسؤال'].map((prompt) => <button key={prompt} disabled={sending} onClick={() => void sendMessage(prompt)}>{prompt}</button>)}
+      {['اشرحها ببساطة', 'أعطني مثالاً', 'اختبرني بسؤال'].map((prompt) => <button key={prompt} disabled={sending || historyLoading || limitReached} onClick={() => void sendMessage(prompt)}>{prompt}</button>)}
     </div>
     <form className="chat-compose" onSubmit={submit}>
-      <input value={input} onChange={(event) => setInput(event.target.value)} disabled={sending} aria-label="اكتبي سؤالك" placeholder="اكتبي سؤالك هنا..." />
-      <button className="send-button" type="submit" disabled={sending} aria-label="إرسال السؤال"><Send size={18} /></button>
+      <input value={input} onChange={(event) => setInput(event.target.value)} disabled={sending || historyLoading || limitReached} aria-label="اكتبي سؤالك" placeholder="اكتبي سؤالك هنا..." />
+      <button className="send-button" type="submit" disabled={sending || historyLoading || limitReached} aria-label="إرسال السؤال"><Send size={18} /></button>
     </form>
     <BottomNav />
   </main>;

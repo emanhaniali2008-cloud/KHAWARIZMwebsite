@@ -33,6 +33,7 @@ import type {
   LessonTitlesResult,
   QuizQuestionsResult,
   ReelScenesResult,
+  SendTutorMessage429,
   TutorMessageInput,
   TutorReplyResult
 } from './api.schemas';
@@ -485,7 +486,7 @@ return customFetch<TutorReplyResult>(getSendTutorMessageUrl(),
 
 export const getSendTutorMessageMutationKey = () => ['sendTutorMessage'] as const;
 
-export const getSendTutorMessageMutationOptions = <TError = ErrorType<void>,
+export const getSendTutorMessageMutationOptions = <TError = ErrorType<void | SendTutorMessage429>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTutorMessage>>, TError,SendTutorMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof sendTutorMessage>>, TError,SendTutorMessageMutationVariables, TContext> => {
 
@@ -514,13 +515,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SendTutorMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendTutorMessage>>>
     export type SendTutorMessageMutationBody = BodyType<TutorMessageInput>
-    export type SendTutorMessageMutationError = ErrorType<void>
+    export type SendTutorMessageMutationError = ErrorType<void | SendTutorMessage429>
     export type SendTutorMessageMutationVariables = {data: BodyType<TutorMessageInput>}
 
     /**
  * @summary Generate a tutor chat response
  */
-export const useSendTutorMessage = <TError = ErrorType<void>,
+export const useSendTutorMessage = <TError = ErrorType<void | SendTutorMessage429>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTutorMessage>>, TError,SendTutorMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof sendTutorMessage>>,

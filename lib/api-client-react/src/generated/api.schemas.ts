@@ -124,3 +124,14 @@ export interface QuizQuestionsResult {
   questions: QuizQuestion[];
 }
 
+export type SendTutorMessage429Error = typeof SendTutorMessage429Error[keyof typeof SendTutorMessage429Error];
+
+
+export const SendTutorMessage429Error = {
+  limit_reached: 'limit_reached',
+} as const;
+
+export type SendTutorMessage429 = {
+  error: SendTutorMessage429Error;
+};
+
