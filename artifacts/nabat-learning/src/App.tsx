@@ -15,7 +15,7 @@ type ReelScene = { scene: number; text_on_screen: string; narration: string; vis
 type QuizQuestion = { question: string; options: string[]; correctAnswer: string; explanation: string };
 type MapLesson = { id: string; title: string };
 type WhiteboardNote = { id: string; text: string; color: 'yellow' | 'green' | 'blue' | 'white'; editing: boolean };
-type LessonRouteState = { from?: string; subjectId?: string; lessonId?: string; lessonTitle?: string; quizScore?: number };
+type LessonRouteState = { from?: string; subjectId?: string; lessonId?: string; lessonTitle?: string; quizScore?: number; initialAssessment?: boolean };
 const lessonGenerationPromises = new Map<string, Promise<MapLesson[]>>();
 const unreadablePdfTextError = 'تعذر قراءة النص العربي من الملف. يرجى التأكد من أن الملف نصي وليس صورة.';
 const getErrorMessage = (error: unknown) =>
@@ -336,6 +336,7 @@ function LibraryScreen() {
             subjectId: insertedDocument.id,
             lessonId: makeLessonId(insertedDocument.id, 0),
             lessonTitle: file.name,
+            initialAssessment: true,
           } satisfies LessonRouteState,
         });
       } catch (error) {
@@ -654,6 +655,8 @@ function ReelsScreen() {
   const containerRef = useRef<HTMLDivElement>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const playbackLoadingRef = useRef(false);
+  const speechRequestRef = useRef(0);
   const elapsedRef = useRef(0);
   const navigate = useNavigate();
   const location = useLocation();
@@ -683,7 +686,10 @@ function ReelsScreen() {
     elapsedRef.current = 0;
     setPlaying(false);
     setProgress(0);
-    return () => window.speechSynthesis.cancel();
+    return () => {
+      speechRequestRef.current += 1;
+      window.speechSynthesis.cancel();
+    };
   }, [activeScene]);
 
   useEffect(() => {
@@ -752,7 +758,10 @@ function ReelsScreen() {
         window.clearInterval(timer);
         elapsedRef.current = 0;
         setPlaying(false);
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        if ('speechSynthesis' in window) {
+          speechRequestRef.current += 1;
+          window.speechSynthesis.cancel();
+        }
         utteranceRef.current = null;
         const nextScene = activeScene + 1;
         containerRef.current?.scrollTo({ top: nextScene * containerRef.current.clientHeight, behavior: 'smooth' });
@@ -781,7 +790,10 @@ function ReelsScreen() {
       return;
     }
     if (next !== activeScene && scenes[next]) {
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      if ('speechSynthesis' in window) {
+        speechRequestRef.current += 1;
+        window.speechSynthesis.cancel();
+      }
       utteranceRef.current = null;
       elapsedRef.current = 0;
       setPlaying(false);
@@ -791,7 +803,38 @@ function ReelsScreen() {
     }
   };
 
-  const togglePlayback = (text: string) => {
+  const loadVoices = (): Promise<SpeechSynthesisVoice[]> => {
+    const speech = window.speechSynthesis;
+    const available = speech.getVoices();
+    if (available.length) {
+      voicesRef.current = available;
+      return Promise.resolve(available);
+    }
+    return new Promise((resolve) => {
+      const previousHandler = speech.onvoiceschanged;
+      let timeoutId: number | undefined;
+      let resolved = false;
+      const finish = (voices: SpeechSynthesisVoice[]) => {
+        if (resolved) return;
+        resolved = true;
+        if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+        if (speech.onvoiceschanged === handleVoicesChanged) speech.onvoiceschanged = previousHandler;
+        voicesRef.current = voices;
+        resolve(voices);
+      };
+      const handleVoicesChanged = (event: Event) => {
+        previousHandler?.call(speech, event);
+        const voices = speech.getVoices();
+        if (voices.length) finish(voices);
+      };
+      speech.onvoiceschanged = handleVoicesChanged;
+      timeoutId = window.setTimeout(() => finish(speech.getVoices()), 2000);
+      const latest = speech.getVoices();
+      if (latest.length) finish(latest);
+    });
+  };
+
+  const togglePlayback = async (text: string) => {
     if (playing) {
       if ('speechSynthesis' in window) window.speechSynthesis.pause();
       setPlaying(false);
@@ -802,30 +845,41 @@ function ReelsScreen() {
       setPlaying(true);
       return;
     }
-    if ('speechSynthesis' in window) {
-      const utterance = new SpeechSynthesisUtterance(text);
-      const isArabic = /[\u0600-\u06FF]/.test(text);
-      utterance.lang = isArabic ? 'ar-SA' : 'en-US';
-      const voice = voicesRef.current.find((item) =>
-        item.lang.toLowerCase().includes(isArabic ? 'ar' : 'en')
-      );
-      if (voice) utterance.voice = voice;
-      utterance.onend = () => {
-        if (utteranceRef.current === utterance) {
-          utteranceRef.current = null;
-          setPlaying(false);
-        }
-      };
-      utterance.onerror = () => {
-        if (utteranceRef.current === utterance) {
-          utteranceRef.current = null;
-          setPlaying(false);
-        }
-      };
-      utteranceRef.current = utterance;
-      window.speechSynthesis.speak(utterance);
+    if ('speechSynthesis' in window && !playbackLoadingRef.current) {
+      playbackLoadingRef.current = true;
+      const requestId = ++speechRequestRef.current;
+      try {
+        const voices = await loadVoices();
+        if (requestId !== speechRequestRef.current) return;
+        const utterance = new SpeechSynthesisUtterance(text);
+        const isArabic = /[\u0600-\u06FF]/.test(text);
+        utterance.lang = isArabic ? 'ar-SA' : 'en-US';
+        const voice = voices.find((item) =>
+          item.lang.toLowerCase().includes(isArabic ? 'ar' : 'en')
+        );
+        if (voice) utterance.voice = voice;
+        utterance.onend = () => {
+          if (utteranceRef.current === utterance) {
+            utteranceRef.current = null;
+            setPlaying(false);
+          }
+        };
+        utterance.onerror = () => {
+          if (utteranceRef.current === utterance) {
+            utteranceRef.current = null;
+            setPlaying(false);
+          }
+        };
+        utteranceRef.current = utterance;
+        window.speechSynthesis.speak(utterance);
+        setPlaying(true);
+      } catch (error) {
+        console.error('Reels speech error:', error);
+        setPlaying(false);
+      } finally {
+        playbackLoadingRef.current = false;
+      }
     }
-    setPlaying(true);
   };
 
   if (loading || error || !scenes.length) return <main className="reels-screen reel-state" dir="rtl">
@@ -883,6 +937,7 @@ function QuizScreen() {
   const navigate = useNavigate();
   const location = useLocation();
   const routeState = location.state as LessonRouteState | null;
+  const isInitialAssessment = routeState?.initialAssessment === true;
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
@@ -973,6 +1028,12 @@ function QuizScreen() {
       if (authError) throw authError;
       if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
       storeQuizScore(authData.user.id, routeState?.subjectId, finalScore);
+      if (isInitialAssessment) {
+        navigate('/reels', {
+          state: { ...(routeState ?? {}), initialAssessment: false, quizScore: finalScore },
+        });
+        return;
+      }
       if (finalScore < Math.ceil(questions.length * 0.6)) {
         setSubmitted(true);
         return;
@@ -1030,7 +1091,7 @@ function QuizScreen() {
         ? score < Math.ceil(questions.length * 0.6)
           ? <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p className="quiz-result-failure">لم تجتز الاختبار. يرجى إعادة الدرس.</p><button className="modal-primary" onClick={() => navigate('/reels', { state: { ...(routeState ?? {}), quizScore: score } })}>إعادة الدرس</button></footer>
           : <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p className="quiz-result-success">ألف مبروك! لقد اجتزت الاختبار بنجاح.</p><button className="modal-primary" onClick={() => navigate(routeState?.from ?? '/')}>العودة إلى المسار</button></footer>
-        : <footer className="quiz-footer"><button className="modal-primary" disabled={busy || Object.keys(answers).length !== questions.length} onClick={submitQuiz}>{busy ? 'جارٍ حفظ التقدم...' : 'إرسال الإجابات وإكمال الدرس'}</button></footer>}
+        : <footer className="quiz-footer"><button className="modal-primary" disabled={busy || Object.keys(answers).length !== questions.length} onClick={submitQuiz}>{busy ? 'جارٍ حفظ التقدم...' : isInitialAssessment ? 'متابعة إلى الدرس' : 'إرسال الإجابات وإكمال الدرس'}</button></footer>}
     </>}
   </main>;
 }
