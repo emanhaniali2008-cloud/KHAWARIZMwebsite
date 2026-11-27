@@ -13,6 +13,8 @@ import supabase from '@/lib/supabase.js';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+const getErrorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : JSON.stringify(error) || String(error);
 
 const navigation: { label: string; route: string; icon: LucideIcon; key: string }[] = [
   { label: 'المكتبة', route: '/', icon: Library, key: 'library' },
@@ -144,25 +146,42 @@ function LibraryScreen() {
         return;
       }
 
-      const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-      const pages: string[] = [];
-      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-        const page = await pdf.getPage(pageNumber);
-        const text = await page.getTextContent();
-        pages.push(text.items.map((item) => ('str' in item ? item.str : '')).join(' '));
+      let extractedText = '';
+      try {
+        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+        const pages: string[] = [];
+        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+          const page = await pdf.getPage(pageNumber);
+          const text = await page.getTextContent();
+          pages.push(text.items.map((item) => ('str' in item ? item.str : '')).join(' '));
+        }
+        extractedText = pages.join('\n').trim();
+        if (!extractedText) throw new Error('No readable text in PDF');
+      } catch (error) {
+        console.error('PDF extraction error:', error);
+        throw new Error(`فشل استخراج النص: ${getErrorMessage(error)}`);
       }
-      const content = pages.join('\n').trim();
-      if (!content) throw new Error('No readable text in PDF');
 
-      const { error: insertError } = await supabase
-        .from('documents')
-        .insert({ title: file.name, content, user_id: userId });
-      if (insertError) throw insertError;
+      try {
+        const { error: insertError } = await supabase
+          .from('documents')
+          .insert({
+            id: crypto.randomUUID(),
+            user_id: userId,
+            title: file.name,
+            extracted_text: extractedText,
+            created_at: new Date().toISOString(),
+          });
+        if (insertError) throw insertError;
+      } catch (error) {
+        console.error('Supabase insert error:', error);
+        throw new Error(`فشل حفظ المنهج: ${getErrorMessage(error)}`);
+      }
       window.alert('تم رفع المنهج بنجاح!');
       window.location.reload();
     } catch (error) {
-      console.error(error);
-      window.alert('تعذر رفع المنهج الآن. تحقق من الملف والاتصال ثم حاول مرة أخرى.');
+      console.error('Upload Error:', error);
+      window.alert(`تعذر رفع المنهج: ${getErrorMessage(error)}`);
     } finally {
       setUploading(false);
     }
