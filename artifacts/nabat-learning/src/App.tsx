@@ -1440,7 +1440,11 @@ function TutorScreen() {
       setMessages((current) => [...current, { role: 'assistant', text: reply, time: new Date().toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' }) }]);
     } catch (error) {
       console.error(error);
-      setMessages((current) => [...current, { role: 'assistant', text: `تعذر الحصول على رد: ${getErrorMessage(error)}`, time: now }]);
+      const message = getErrorMessage(error);
+      const displayMessage = message === 'يوجد ضغط حالياً على نماذج الذكاء الاصطناعي. يرجى المحاولة مرة أخرى بعد قليل.'
+        ? message
+        : `تعذر الحصول على رد: ${message}`;
+      setMessages((current) => [...current, { role: 'assistant', text: displayMessage, time: now }]);
     } finally {
       setSending(false);
     }
