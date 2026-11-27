@@ -255,6 +255,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .whiteboard-notes { display: block; width: 100%; min-height: min(56vh, 460px); margin-top: 22px; padding: 16px; resize: vertical; border: 1px solid #e6ddce; border-radius: 20px; background: #fffdf8; color: var(--forest); line-height: 1.8; }
 .whiteboard-notes::placeholder { color: #9aa092; }
 .whiteboard-save { width: 100%; margin-top: 14px; padding: 12px 16px; border: 0; border-radius: 15px; background: var(--forest); color: var(--ivory); font-size: 13px; font-weight: 700; }
+.whiteboard-add { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; margin-top:18px; padding:11px 14px; border:1px dashed #b9c5b5; border-radius:15px; background:#fffdf8; color:var(--forest); font-size:13px; font-weight:700; }
+.whiteboard-list { display:grid; gap:12px; margin-top:14px; }
+.whiteboard-note-card { padding:12px; border:1px solid #e6ddce; border-radius:19px; }
+.whiteboard-note-card .whiteboard-notes { min-height:150px; margin-top:0; background:rgba(255,255,255,.52); }
+.whiteboard-note-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-top:10px; }
+.whiteboard-note-colors,.whiteboard-note-actions { display:flex; align-items:center; gap:7px; }
+.whiteboard-color-option { width:23px; height:23px; border:1px solid #d4cbbb; border-radius:50%; }
+.whiteboard-note-actions button { padding:7px 11px; border:0; border-radius:10px; font-size:11px; font-weight:700; }
+.whiteboard-note-save { background:var(--forest); color:var(--ivory); }
+.whiteboard-note-edit { background:#e8eadc; color:var(--forest); }
+.whiteboard-note-delete { background:#fae9e6; color:#a33b32; }
 .hidden-file-input { display: none; }
 .auth-screen { min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: var(--ivory); color: var(--forest); }
 .auth-card { width: min(100%, 420px); padding: 26px; border: 1px solid #e8dfd0; border-radius: 25px; background: #fffdf7; box-shadow: 0 10px 28px rgba(50,67,46,.08); }

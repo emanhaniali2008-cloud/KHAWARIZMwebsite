@@ -12,4 +12,6 @@ export interface TutorMessageInput {
      * @maxLength 4000
      */
   message: string;
+  /** @maxLength 100000 */
+  extracted_text: string;
 }

@@ -81,10 +81,13 @@ export const GenerateReelsResponse = zod.object({
  */
 export const sendTutorMessageBodyMessageMax = 4000;
 
+export const sendTutorMessageBodyExtractedTextMax = 100000;
+
 
 
 export const SendTutorMessageBody = zod.object({
-  "message": zod.string().min(1).max(sendTutorMessageBodyMessageMax)
+  "message": zod.string().min(1).max(sendTutorMessageBodyMessageMax),
+  "extracted_text": zod.string().max(sendTutorMessageBodyExtractedTextMax)
 })
 
 

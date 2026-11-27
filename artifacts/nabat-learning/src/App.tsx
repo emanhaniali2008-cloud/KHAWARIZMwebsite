@@ -14,6 +14,7 @@ type ReelCheckpoint = { question: string; options: string[]; correctAnswer: stri
 type ReelScene = { scene: number; text_on_screen: string; narration: string; visual_keyword: string; checkpoint: ReelCheckpoint | null };
 type QuizQuestion = { question: string; options: string[]; correctAnswer: string; explanation: string };
 type MapLesson = { id: string; title: string };
+type WhiteboardNote = { id: string; text: string; color: 'yellow' | 'green' | 'blue' | 'white'; editing: boolean };
 type LessonRouteState = { from?: string; subjectId?: string; lessonId?: string; lessonTitle?: string; quizScore?: number };
 const lessonGenerationPromises = new Map<string, Promise<MapLesson[]>>();
 const unreadablePdfTextError = 'تعذر قراءة النص العربي من الملف. يرجى التأكد من أن الملف نصي وليس صورة.';
@@ -157,6 +158,13 @@ function Brand() {
 
 function BottomNav() {
   const location = useLocation();
+  const routeState = location.state as LessonRouteState | null;
+  const pathSubjectId = location.pathname.match(/^\/map\/([^/]+)/)?.[1];
+  let savedSubjectId: string | null = null;
+  try {
+    savedSubjectId = sessionStorage.getItem('learning-selected-document-id');
+  } catch {}
+  const selectedSubjectId = pathSubjectId ?? routeState?.subjectId ?? savedSubjectId;
   const active = location.pathname === '/' || location.pathname.startsWith('/map/')
     ? 'library'
     : location.pathname.slice(1);
@@ -165,6 +173,13 @@ function BottomNav() {
       <Link
         key={key}
         to={route}
+        state={key === 'tutor' && selectedSubjectId ? { subjectId: selectedSubjectId } : undefined}
+        onClick={() => {
+          if (!selectedSubjectId) return;
+          try {
+            sessionStorage.setItem('learning-selected-document-id', selectedSubjectId);
+          } catch {}
+        }}
         className={`nav-item ${active === key ? 'active' : ''}`}
         aria-current={active === key ? 'page' : undefined}
       >
@@ -774,7 +789,12 @@ function ReelsScreen() {
     }
     if ('speechSynthesis' in window) {
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = /[\u0600-\u06FF]/.test(text) ? 'ar-SA' : 'en-US';
+      const isArabic = /[\u0600-\u06FF]/.test(text);
+      utterance.lang = isArabic ? 'ar-SA' : 'en-US';
+      const voice = window.speechSynthesis.getVoices().find((item) =>
+        item.lang.toLowerCase().includes(isArabic ? 'ar' : 'en')
+      );
+      if (voice) utterance.voice = voice;
       utterance.onend = () => {
         if (utteranceRef.current === utterance) {
           utteranceRef.current = null;
@@ -1001,14 +1021,41 @@ function QuizScreen() {
 }
 
 function TutorScreen() {
+  const location = useLocation();
+  const routeSubjectId = (location.state as LessonRouteState | null)?.subjectId;
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sending, setSending] = useState(false);
+  const [contextText, setContextText] = useState('');
+  const [contextLoading, setContextLoading] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }); }, [messages]);
+  useEffect(() => {
+    let active = true;
+    let subjectId = routeSubjectId;
+    if (!subjectId) {
+      try {
+        subjectId = sessionStorage.getItem('learning-selected-document-id') ?? undefined;
+      } catch {}
+    }
+    if (!subjectId) {
+      setContextText('');
+      setContextLoading(false);
+      return () => { active = false; };
+    }
+    setContextLoading(true);
+    loadDocumentText(subjectId)
+      .then((text) => { if (active) setContextText(text); })
+      .catch((error) => {
+        console.error('Tutor context load error:', error);
+        if (active) setContextText('');
+      })
+      .finally(() => { if (active) setContextLoading(false); });
+    return () => { active = false; };
+  }, [routeSubjectId]);
   const sendMessage = async (text: string) => {
     const clean = text.trim();
-    if (!clean || sending) return;
+    if (!clean || sending || contextLoading) return;
     const now = new Date().toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' });
     setMessages((current) => [...current, { role: 'user', text: clean, time: now }]);
     setInput('');
@@ -1024,7 +1071,7 @@ function TutorScreen() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${data.session.access_token}`,
         },
-        body: JSON.stringify({ message: clean }),
+        body: JSON.stringify({ message: clean, extracted_text: contextText }),
       });
       const payload = await readApiJson(response) as { reply?: string; error?: string };
       if (!response.ok || !payload.reply) throw new Error(payload.error || 'تعذر إنشاء الرد.');
@@ -1062,31 +1109,88 @@ function TutorScreen() {
 }
 
 function WhiteboardScreen() {
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState<WhiteboardNote[]>([]);
   useEffect(() => {
     try {
-      setNotes(localStorage.getItem('learning-whiteboard-notes') ?? '');
+      const stored = localStorage.getItem('learning-whiteboard-notes');
+      if (!stored) return;
+      const parsed: unknown = JSON.parse(stored);
+      const isNotes = Array.isArray(parsed) && parsed.every((note) =>
+        note && typeof note.id === 'string' && typeof note.text === 'string' &&
+        ['yellow', 'green', 'blue', 'white'].includes(note.color)
+      );
+      if (isNotes) {
+        setNotes(parsed.map((note) => ({ ...note, editing: false })));
+      } else {
+        setNotes([{ id: 'legacy-note', text: stored, color: 'white', editing: false }]);
+      }
     } catch (error) {
-      console.error('Whiteboard load error:', error);
+      try {
+        const legacyText = localStorage.getItem('learning-whiteboard-notes') ?? '';
+        if (legacyText) setNotes([{ id: 'legacy-note', text: legacyText, color: 'white', editing: false }]);
+      } catch (storageError) {
+        console.error('Whiteboard load error:', storageError);
+      }
     }
   }, []);
-  const saveNotes = () => {
+  const persistNotes = (next: WhiteboardNote[]) => {
+    setNotes(next);
     try {
-      localStorage.setItem('learning-whiteboard-notes', notes);
-      window.alert('تم الحفظ بنجاح (تجريبي)');
+      localStorage.setItem('learning-whiteboard-notes', JSON.stringify(next));
     } catch (error) {
       console.error('Whiteboard save error:', error);
       window.alert('تعذر حفظ الملاحظات.');
     }
   };
+  const noteColors: Record<WhiteboardNote['color'], string> = {
+    yellow: '#FEF3C7',
+    green: '#DCFCE7',
+    blue: '#DBEAFE',
+    white: '#FFFDFA',
+  };
+  const addNote = () => persistNotes([
+    ...notes,
+    { id: crypto.randomUUID(), text: '', color: 'white', editing: true },
+  ]);
   return <main className="screen" dir="rtl">
     <ScreenHeader showBell={false} />
     <div className="page-wrap whiteboard-page">
       <div className="eyebrow">مساحة أفكارك</div>
       <h1 className="page-title">السبورة</h1>
       <p className="welcome-copy">دوّن ملاحظاتك وأفكارك هنا.</p>
-      <textarea className="whiteboard-notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="اكتب ملاحظاتك هنا..." aria-label="ملاحظات السبورة" />
-      <button className="whiteboard-save" onClick={saveNotes}>حفظ</button>
+      <button className="whiteboard-add" type="button" onClick={addNote}><Plus size={17} /> ملاحظة جديدة</button>
+      <div className="whiteboard-list">
+        {notes.map((note, index) => <article className="whiteboard-note-card" key={note.id} style={{ backgroundColor: noteColors[note.color] }}>
+          <textarea
+            className="whiteboard-notes"
+            value={note.text}
+            disabled={!note.editing}
+            onChange={(event) => setNotes((current) => current.map((item) => item.id === note.id ? { ...item, text: event.target.value } : item))}
+            placeholder="اكتب ملاحظتك هنا..."
+            aria-label={`ملاحظة ${index + 1}`}
+          />
+          <div className="whiteboard-note-toolbar">
+            <div className="whiteboard-note-colors" aria-label="لون التمييز">
+              {(Object.keys(noteColors) as WhiteboardNote['color'][]).map((color) => (
+                <button
+                  key={color}
+                  className="whiteboard-color-option"
+                  type="button"
+                  style={{ backgroundColor: noteColors[color], outline: note.color === color ? '2px solid #183D32' : undefined }}
+                  aria-label={`لون ${color}`}
+                  aria-pressed={note.color === color}
+                  onClick={() => persistNotes(notes.map((item) => item.id === note.id ? { ...item, color } : item))}
+                />
+              ))}
+            </div>
+            <div className="whiteboard-note-actions">
+              <button className="whiteboard-note-save" type="button" onClick={() => persistNotes(notes.map((item) => item.id === note.id ? { ...item, editing: false } : item))}>حفظ</button>
+              <button className="whiteboard-note-edit" type="button" onClick={() => setNotes((current) => current.map((item) => item.id === note.id ? { ...item, editing: true } : item))}>تعديل</button>
+              <button className="whiteboard-note-delete" type="button" onClick={() => persistNotes(notes.filter((item) => item.id !== note.id))}>حذف</button>
+            </div>
+          </div>
+        </article>)}
+      </div>
     </div>
     <BottomNav />
   </main>;
