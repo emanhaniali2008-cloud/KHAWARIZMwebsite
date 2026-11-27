@@ -1140,6 +1140,7 @@ function TutorScreen() {
   const [activeSessionId, setActiveSessionId] = useState('');
   const [activeSessionTitle, setActiveSessionTitle] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [sessionActionId, setSessionActionId] = useState('');
   const [sending, setSending] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [limitReached, setLimitReached] = useState(false);
@@ -1308,6 +1309,72 @@ function TutorScreen() {
     setInput('');
     setHistoryOpen(false);
   };
+  const renameChatSession = async (session: ChatSession) => {
+    if (sessionActionId) return;
+    const nextTitle = window.prompt('أدخل الاسم الجديد للمحادثة:')?.trim();
+    if (!nextTitle || nextTitle === session.title) return;
+    setSessionActionId(session.session_id);
+    setChatSessions((current) => current.map((item) =>
+      item.session_id === session.session_id ? { ...item, title: nextTitle } : item
+    ));
+    if (activeSessionId === session.session_id) setActiveSessionTitle(nextTitle);
+    try {
+      if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
+      const { data, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!data.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const { error } = await supabase.from('chat_messages')
+        .update({ title: nextTitle })
+        .eq('user_id', data.user.id)
+        .eq('session_id', session.session_id);
+      if (error) throw error;
+    } catch (error) {
+      console.error('Chat session rename error:', error);
+      setChatSessions((current) => current.map((item) =>
+        item.session_id === session.session_id ? { ...item, title: session.title } : item
+      ));
+      if (activeSessionId === session.session_id) setActiveSessionTitle(session.title);
+      window.alert('تعذر تعديل اسم المحادثة. حاول مرة أخرى.');
+    } finally {
+      setSessionActionId('');
+    }
+  };
+  const deleteChatSession = async (session: ChatSession) => {
+    if (sessionActionId || !window.confirm('هل أنت متأكد من حذف هذه المحادثة؟')) return;
+    const wasActive = activeSessionId === session.session_id;
+    const previousMessages = messages;
+    setSessionActionId(session.session_id);
+    setChatSessions((current) => current.filter((item) => item.session_id !== session.session_id));
+    if (wasActive) {
+      setActiveSessionId('');
+      setActiveSessionTitle('');
+      setMessages([]);
+    }
+    try {
+      if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
+      const { data, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!data.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const { error } = await supabase.from('chat_messages')
+        .delete()
+        .eq('user_id', data.user.id)
+        .eq('session_id', session.session_id);
+      if (error) throw error;
+    } catch (error) {
+      console.error('Chat session delete error:', error);
+      setChatSessions((current) => current.some((item) => item.session_id === session.session_id)
+        ? current
+        : [...current, session].sort((a, b) => b.created_at.localeCompare(a.created_at)));
+      if (wasActive) {
+        setActiveSessionId(session.session_id);
+        setActiveSessionTitle(session.title);
+        setMessages(previousMessages);
+      }
+      window.alert('تعذر حذف المحادثة. حاول مرة أخرى.');
+    } finally {
+      setSessionActionId('');
+    }
+  };
   const sendMessage = async (text: string) => {
     const clean = text.trim();
     if (!clean || sending || historyLoading || contextLoading || limitReached) return;
@@ -1423,15 +1490,35 @@ function TutorScreen() {
         <div className="flex-1 space-y-2 overflow-y-auto">
           {chatSessions.length === 0
             ? <p className="py-6 text-center text-xs text-[#789477]">لا توجد محادثات سابقة</p>
-            : chatSessions.map((session) => <button
+            : chatSessions.map((session) => <div
               key={session.session_id}
-              className={`w-full rounded-xl border px-3 py-3 text-right ${activeSessionId === session.session_id ? 'border-[#789477] bg-white' : 'border-[#e7dece] bg-[#fffdf8]'}`}
-              disabled={historyLoading || sending}
-              onClick={() => void openChatSession(session)}
+              className={`rounded-xl border px-2 py-2 ${activeSessionId === session.session_id ? 'border-[#789477] bg-white' : 'border-[#e7dece] bg-[#fffdf8]'}`}
             >
-              <span className="block truncate text-sm font-medium text-[#183D32]">{session.title}</span>
-              <span className="mt-1 block text-[10px] text-[#789477]">{new Date(session.created_at).toLocaleDateString('ar')}</span>
-            </button>)}
+              <div className="flex items-center gap-1">
+                <button
+                  className="min-w-0 flex-1 px-1 py-1 text-right"
+                  disabled={historyLoading || sending || Boolean(sessionActionId)}
+                  onClick={() => void openChatSession(session)}
+                >
+                  <span className="block truncate text-sm font-medium text-[#183D32]">{session.title}</span>
+                  <span className="mt-1 block text-[10px] text-[#789477]">{new Date(session.created_at).toLocaleDateString('ar')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="shrink-0 rounded-lg p-2 text-[#789477]"
+                  aria-label={`تعديل ${session.title}`}
+                  disabled={historyLoading || sending || Boolean(sessionActionId)}
+                  onClick={() => void renameChatSession(session)}
+                ><Pencil size={14} /></button>
+                <button
+                  type="button"
+                  className="shrink-0 rounded-lg p-2 text-red-600"
+                  aria-label={`حذف ${session.title}`}
+                  disabled={historyLoading || sending || Boolean(sessionActionId)}
+                  onClick={() => void deleteChatSession(session)}
+                ><Trash2 size={14} /></button>
+              </div>
+            </div>)}
         </div>
       </aside>
     </div>}
