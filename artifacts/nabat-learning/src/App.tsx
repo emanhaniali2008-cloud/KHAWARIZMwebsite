@@ -19,6 +19,10 @@ type MapLesson = { id: string; title: string };
 type LessonRouteState = { from?: string; subjectId?: string; lessonId?: string; lessonTitle?: string };
 const lessonGenerationPromises = new Map<string, Promise<MapLesson[]>>();
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
+const pdfCMapOptions = {
+  cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
+  cMapPacked: true,
+};
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : JSON.stringify(error) || String(error);
 
@@ -242,7 +246,10 @@ function LibraryScreen() {
 
       let extractedText = '';
       try {
-        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+        const pdf = await pdfjsLib.getDocument({
+          data: new Uint8Array(await file.arrayBuffer()),
+          ...pdfCMapOptions,
+        }).promise;
         const pages: string[] = [];
         for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
           const page = await pdf.getPage(pageNumber);
