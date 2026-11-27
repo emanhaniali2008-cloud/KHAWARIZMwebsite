@@ -193,6 +193,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .reel-tag { display:inline-flex; background:rgba(245,241,231,.16); border:1px solid rgba(255,255,255,.26); backdrop-filter:blur(8px); border-radius:20px; padding:5px 11px; font-size:10px; color:#eee3c8; }
 .reel-content h1 { font-size:25px; margin:11px 0 5px; line-height:1.4; }
 .reel-content p { color:#d2d9cf; font-size:12px; line-height:1.8; margin:0; }
+.reel-content h1,.reel-content p { text-shadow:0 2px 12px rgba(0,0,0,.9); }
 .reel-progress { height:3px; background:rgba(255,255,255,.27); position:absolute; left:22px; right:22px; bottom:100px; border-radius:5px; }
 .reel-progress span { display:block; width:35%; height:100%; background:var(--gold); border-radius:5px; }
 .reel-actions { position:absolute; bottom:127px; left:18px; display:flex; flex-direction:column; gap:18px; align-items:center; }
