@@ -9,6 +9,7 @@ import {
 } from "@workspace/api-zod";
 
 const router: IRouter = Router();
+const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
 const supabaseUrl = process.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY;
 const authClient = supabaseUrl && supabaseAnonKey
@@ -43,13 +44,28 @@ function publicErrorMessage(error: unknown): string {
 async function generateJson(prompt: string): Promise<unknown> {
   const ai = makeGeminiClient();
   if (!ai) throw new Error("Gemini API key is not configured on the server.");
-  const response = await ai.models.generateContent({
-    model: "gemini-3.8-flash",
-    contents: prompt,
-    config: { responseMimeType: "application/json", maxOutputTokens: 8192 },
-  });
-  if (!response.text) throw new Error("Gemini returned an empty response.");
-  return parseGeneratedJson(response.text);
+  for (let index = 0; index < GEMINI_MODELS.length; index += 1) {
+    try {
+      const response = await ai.models.generateContent({
+        model: GEMINI_MODELS[index],
+        contents: prompt,
+        config: { responseMimeType: "application/json", maxOutputTokens: 8192 },
+      });
+      if (!response.text) throw new Error("Gemini returned an empty response.");
+      return parseGeneratedJson(response.text);
+    } catch (error) {
+      const apiError = error as { status?: unknown; code?: unknown; message?: unknown };
+      const status = Number(apiError?.status ?? apiError?.code);
+      const details = `${String(apiError?.message ?? "")} ${JSON.stringify(error)}`;
+      const shouldFallback = status === 503 || status === 429 ||
+        /UNAVAILABLE|RESOURCE_EXHAUSTED|"code"\s*:\s*(503|429)/.test(details);
+      if (!shouldFallback) throw error;
+      if (index === GEMINI_MODELS.length - 1) {
+        throw new Error("الخادم مشغول حالياً، يرجى المحاولة بعد قليل");
+      }
+    }
+  }
+  throw new Error("الخادم مشغول حالياً، يرجى المحاولة بعد قليل");
 }
 
 router.post("/learning/reels", async (req, res): Promise<void> => {
