@@ -26,6 +26,9 @@ function parseApiJson(raw: string) {
 }
 
 async function readApiJson(response: Response) {
+  if (response.headers.get('content-type')?.toLowerCase().includes('text/html')) {
+    throw new Error('خطأ في الاتصال بالخادم. يرجى المحاولة لاحقاً.');
+  }
   const raw = await response.text();
   try {
     return parseApiJson(raw);
@@ -588,6 +591,26 @@ function QuizScreen() {
   const [attempt, setAttempt] = useState(0);
   const [submitted, setSubmitted] = useState(false);
   const [score, setScore] = useState(0);
+  const quizPath = `${location.pathname}${location.search}${location.hash}`;
+
+  useEffect(() => {
+    if (submitted) return;
+    const warning = 'يجب إكمال اختبار تحديد المستوى أولاً.';
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = warning;
+    };
+    const handlePopState = () => {
+      window.confirm(warning);
+      navigate(quizPath, { replace: true, state: location.state });
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [location.state, navigate, quizPath, submitted]);
 
   useEffect(() => {
     let active = true;
@@ -667,7 +690,6 @@ function QuizScreen() {
 
   return <main className="quiz-screen" dir="rtl">
     <header className="quiz-header">
-      <button className="icon-button" aria-label="العودة للمسار" onClick={() => navigate(routeState?.from ?? '/') }><X size={20} /></button>
       <div><span className="eyebrow">اختبار الدرس</span><h1>{routeState?.lessonTitle || 'مراجعة سريعة'}</h1></div>
       <span className="quiz-count">{submitted ? `${score}/5` : `${Object.keys(answers).length}/5`}</span>
     </header>
