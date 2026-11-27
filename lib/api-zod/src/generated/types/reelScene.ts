@@ -17,5 +17,7 @@ export interface ReelScene {
   text_on_screen: string;
   /** @minLength 1 */
   narration: string;
+  /** @minLength 1 */
+  visual_keyword: string;
   checkpoint: ReelCheckpoint | null;
 }

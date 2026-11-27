@@ -114,11 +114,12 @@ components:
         scene: { type: integer, minimum: 1, maximum: 3 }
         text_on_screen: { type: string, minLength: 1 }
         narration: { type: string, minLength: 1 }
+        visual_keyword: { type: string, minLength: 1 }
         checkpoint:
           anyOf:
             - $ref: "#/components/schemas/ReelCheckpoint"
             - type: "null"
-      required: [scene, text_on_screen, narration, checkpoint]
+      required: [scene, text_on_screen, narration, visual_keyword, checkpoint]
     ReelScenesResult:
       type: object
       properties:

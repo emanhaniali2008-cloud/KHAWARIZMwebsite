@@ -33,6 +33,7 @@ export const generateReelsResponseScenesItemSceneMax = 3;
 
 
 
+
 export const generateReelsResponseScenesItemCheckpointOneOptionsMin = 3;
 export const generateReelsResponseScenesItemCheckpointOneOptionsMax = 3;
 
@@ -47,6 +48,7 @@ export const GenerateReelsResponse = zod.object({
   "scene": zod.int().min(1).max(generateReelsResponseScenesItemSceneMax),
   "text_on_screen": zod.string().min(1),
   "narration": zod.string().min(1),
+  "visual_keyword": zod.string().min(1),
   "checkpoint": zod.union([zod.object({
   "question": zod.string().min(1),
   "options": zod.array(zod.string()).min(generateReelsResponseScenesItemCheckpointOneOptionsMin).max(generateReelsResponseScenesItemCheckpointOneOptionsMax),

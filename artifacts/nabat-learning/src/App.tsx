@@ -13,7 +13,7 @@ import supabase from '@/lib/supabase.js';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
 type ReelCheckpoint = { question: string; options: string[]; correctAnswer: string };
-type ReelScene = { scene: number; text_on_screen: string; narration: string; checkpoint: ReelCheckpoint | null };
+type ReelScene = { scene: number; text_on_screen: string; narration: string; visual_keyword: string; checkpoint: ReelCheckpoint | null };
 type QuizQuestion = { question: string; options: string[]; correctAnswer: string; explanation: string };
 type LessonRouteState = { from?: string; subjectId?: string; lessonId?: string; lessonTitle?: string };
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
@@ -36,6 +36,14 @@ async function readApiJson(response: Response) {
     if (!response.ok) throw new Error(raw || `HTTP ${response.status}`);
     throw error;
   }
+}
+
+function speakNarration(text: string) {
+  if (!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = /[\u0600-\u06FF]/.test(text) ? 'ar-SA' : 'en-US';
+  window.speechSynthesis.speak(utterance);
 }
 
 async function loadDocumentText(subjectId?: string) {
@@ -453,6 +461,12 @@ function ReelsScreen() {
   const checkpointLocked = Boolean(checkpoint && !checkpointPassed);
 
   useEffect(() => {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    return () => window.speechSynthesis.cancel();
+  }, [activeScene]);
+
+  useEffect(() => {
     let active = true;
     const generate = async () => {
       const text = (await loadDocumentText(routeState?.subjectId)).trim();
@@ -476,7 +490,11 @@ function ReelsScreen() {
       const payload = await readApiJson(response) as { scenes: ReelScene[]; error?: string };
       if (!response.ok) throw new Error(payload.error || 'تعذر إنشاء المقاطع.');
       const result = payload as { scenes: ReelScene[] };
-      if (result.scenes.length !== 3 || !result.scenes[1]?.checkpoint) {
+      if (
+        result.scenes.length !== 3 ||
+        !result.scenes.every((scene) => scene.visual_keyword?.trim()) ||
+        !result.scenes[1]?.checkpoint
+      ) {
         throw new Error('استجابة المقاطع غير مكتملة.');
       }
       if (active) {
@@ -544,15 +562,21 @@ function ReelsScreen() {
   return <>
     <div className="reel-top-progress"><span style={{ width: `${progressWidth}%` }} /></div>
     <main className="reels-screen reel-scroll" dir="rtl" ref={containerRef} onScroll={handleScroll}>
-      {scenes.map((scene, index) => <section className="reel-slide" key={scene.scene}>
-        <div className="reel-art" aria-hidden="true"><div className="reel-orbit" /><div className="reel-core" /></div>
-        <div className="reel-top"><button className="icon-button" aria-label="الصوت"><Volume2 size={19} /></button><div className="brand"><img src={logo} alt="" className="brand-mark" /><span className="brand-name">لحظة تعلّم</span></div></div>
+      {scenes.map((scene, index) => {
+        const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(scene.visual_keyword)}?width=1080&height=1920&nologo=true`;
+        return <section className="reel-slide" key={scene.scene}>
+        <div className="reel-art" aria-hidden="true" style={{
+          backgroundImage: `linear-gradient(rgba(23,63,53,.68),rgba(18,40,33,.76)),url("${imageUrl}")`,
+          backgroundPosition: 'center',
+          backgroundSize: 'cover',
+        }}><div className="reel-orbit" /><div className="reel-core" /></div>
+        <div className="reel-top"><button className="icon-button" aria-label="قراءة التعليق الصوتي" data-testid={`button-reel-speech-top-${scene.scene}`} onClick={() => speakNarration(scene.narration)}><Volume2 size={19} /></button><div className="brand"><img src={logo} alt="" className="brand-mark" /><span className="brand-name">لحظة تعلّم</span></div></div>
         <button className="reel-close" aria-label="إغلاق والعودة للمسار" onClick={() => navigate(returnTo)}><X size={20} /></button>
         <button className="reel-center-play" aria-label={playing ? 'إيقاف المقطع' : 'تشغيل المقطع'} onClick={() => setPlaying(!playing)}>{playing ? null : <Play size={23} fill="currentColor" />}</button>
         <aside className="reel-actions">
           <button className={`reel-action ${liked ? 'selected' : ''}`} onClick={() => setLiked(!liked)} aria-label={liked ? 'إزالة الإعجاب' : 'إعجاب'}><Heart fill={liked ? 'currentColor' : 'none'} /><span>{liked ? '١٫٣ ألف' : '١٫٢ ألف'}</span></button>
           <button className={`reel-action ${saved ? 'selected' : ''}`} onClick={() => setSaved(!saved)} aria-label={saved ? 'إزالة من المحفوظات' : 'حفظ المقطع'}><Bookmark fill={saved ? 'currentColor' : 'none'} /><span>{saved ? 'تم الحفظ' : 'حفظ'}</span></button>
-          <button className="reel-action" onClick={() => setPlaying(!playing)} aria-label="تشغيل المقطع"><Volume2 /><span>الصوت</span></button>
+          <button className="reel-action" onClick={() => speakNarration(scene.narration)} aria-label="قراءة التعليق الصوتي" data-testid={`button-reel-speech-${scene.scene}`}><Volume2 /><span>الصوت</span></button>
         </aside>
         <div className="reel-content">
           <span className="reel-tag">{routeState?.lessonTitle || 'لحظة تعلّم'} · المشهد {index + 1}</span>
@@ -560,7 +584,8 @@ function ReelsScreen() {
         </div>
         <div className="reel-progress" aria-label="تقدم المشهد"><span style={{ width: `${index === activeScene ? progress : index < activeScene ? 100 : 0}%` }} /></div>
         {index === scenes.length - 1 && activeScene === index && <button className="finish-lesson-button" onClick={() => navigate('/quiz', { state: routeState })}>إنهاء الدرس</button>}
-      </section>)}
+      </section>;
+      })}
       {checkpointLocked && checkpoint && <div className="modal-backdrop checkpoint-backdrop">
         <section className="lesson-modal checkpoint-modal" role="dialog" aria-modal="true" aria-labelledby="checkpoint-title">
           <div className="modal-symbol"><CircleHelp /></div>
