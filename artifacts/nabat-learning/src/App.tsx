@@ -425,6 +425,7 @@ function LibraryScreen() {
       </section>
       <p className="text-red-500 text-xs">ملاحظات: ملفات PDF نصية فقط (غير ممسوحة ضوئياً أو بخط اليد). الحجم الأقصى 5 ميجابايت. تجنب الملفات التي تحتوي على لغتين معاً.</p>
       <p className="text-xs text-gray-500 text-center mt-4">ملاحظة: هذه نسخة تجريبية. هناك خلل في الصوت حالياً، ولم نتمكن من توليد فيديو حقيقي، ولكن تمت محاكاة الريلز باستخدام الصور والنصوص.</p>
+      <p className="text-xs text-gray-500 text-center mt-4">ملاحظة: إذا تعذر إنشاء الاختبار وظهر الخطأ:<br />Expected property name or '&#125;' in JSON at position 10 (line 3 column 5)، يرجى إعادة المحاولة. إذا استمرت المشكلة، فقد يكون السبب صيغة أو نوع الملف. يرجى التأكد من توافق الملف أو تجربة ملف آخر.</p>
     </div>
     <BottomNav />
   </main>;
