@@ -1,3 +1,12 @@
+const uint8ArrayPrototype = Uint8Array.prototype as unknown as {
+  toHex?: (this: Uint8Array) => string;
+};
+if (typeof uint8ArrayPrototype.toHex !== 'function') {
+  uint8ArrayPrototype.toHex = function () {
+    return Array.from(this).map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  };
+}
+
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
