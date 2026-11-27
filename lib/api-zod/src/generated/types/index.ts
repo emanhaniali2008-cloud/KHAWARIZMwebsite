@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './extractedPdfText';
 export * from './generateLessonsInput';
 export * from './generateQuizInput';
 export * from './generateReelsInput';

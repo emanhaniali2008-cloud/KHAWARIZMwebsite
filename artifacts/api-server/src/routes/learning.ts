@@ -1,7 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
-import { Router, type IRouter, type Request } from "express";
+import express, { Router, type IRouter, type Request } from "express";
+import { PDFParse } from "pdf-parse";
 import {
+  ExtractPdfResponse,
   GenerateLessonsBody,
   GenerateLessonsResponse,
   GenerateQuizBody,
@@ -12,6 +14,7 @@ import {
 
 const router: IRouter = Router();
 const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
+const PDF_CMAP_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.296/cmaps/";
 const supabaseUrl = process.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY;
 const authClient = supabaseUrl && supabaseAnonKey
@@ -76,6 +79,52 @@ async function generateJson(
   }
   throw new Error("الملف كبير جداً أو الخادم مشغول، يرجى المحاولة مرة أخرى");
 }
+
+router.post(
+  "/extract-pdf",
+  express.raw({ type: "application/pdf", limit: "5mb" }),
+  async (req, res): Promise<void> => {
+    if (!await hasValidUser(req)) {
+      res.status(401).json({ error: "تسجيل الدخول مطلوب." });
+      return;
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length < 5 ||
+      req.body.subarray(0, 5).toString("ascii") !== "%PDF-") {
+      res.status(400).json({ error: "الملف المرفوع ليس ملف PDF صالحاً." });
+      return;
+    }
+
+    let parser: PDFParse | undefined;
+    try {
+      parser = new PDFParse({
+        data: req.body,
+        cMapUrl: PDF_CMAP_URL,
+        cMapPacked: true,
+        useWorkerFetch: true,
+      });
+      const { pages } = await parser.getText();
+      const extractedText = pages.map((page) => page.text.trim()).filter(Boolean).join("\n");
+      if (!extractedText) {
+        res.status(400).json({
+          error: "تعذر قراءة النص العربي من الملف. يرجى التأكد من أن الملف نصي وليس صورة.",
+        });
+        return;
+      }
+      res.json(ExtractPdfResponse.parse({ text: extractedText }));
+    } catch (error) {
+      req.log.error({ err: error }, "PDF text extraction failed");
+      res.status(400).json({ error: "تعذر استخراج نص من ملف PDF." });
+    } finally {
+      if (parser) {
+        try {
+          await parser.destroy();
+        } catch (error) {
+          req.log.warn({ err: error }, "PDF parser cleanup failed");
+        }
+      }
+    }
+  },
+);
 
 router.post("/learning/reels", async (req, res): Promise<void> => {
   if (!await hasValidUser(req)) {

@@ -24,6 +24,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /extract-pdf:
+    post:
+      operationId: extractPdf
+      tags: [learning]
+      summary: Extract text from an uploaded PDF
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/pdf:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Extracted PDF text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractedPdfText"
+        "400":
+          description: Invalid or unreadable PDF
+        "401":
+          description: Authentication required
   /learning/reels:
     post:
       operationId: generateReels
@@ -115,6 +140,12 @@ components:
           type: string
       required:
         - status
+    ExtractedPdfText:
+      type: object
+      properties:
+        text:
+          type: string
+      required: [text]
     GenerateReelsInput:
       type: object
       properties:

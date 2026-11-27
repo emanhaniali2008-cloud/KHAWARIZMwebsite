@@ -6,8 +6,6 @@ import {
   Lock, Trash2, Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg';
 import supabase from '@/lib/supabase.js';
 
@@ -18,11 +16,6 @@ type QuizQuestion = { question: string; options: string[]; correctAnswer: string
 type MapLesson = { id: string; title: string };
 type LessonRouteState = { from?: string; subjectId?: string; lessonId?: string; lessonTitle?: string; quizScore?: number };
 const lessonGenerationPromises = new Map<string, Promise<MapLesson[]>>();
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
-const pdfCMapOptions = {
-  cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
-  cMapPacked: true,
-};
 const unreadablePdfTextError = 'تعذر قراءة النص العربي من الملف. يرجى التأكد من أن الملف نصي وليس صورة.';
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : JSON.stringify(error) || String(error);
@@ -275,22 +268,27 @@ function LibraryScreen() {
         return;
       }
 
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session) throw new Error('يرجى تسجيل الدخول مجدداً.');
+
       let extractedText = '';
       try {
-        const pdf = await pdfjsLib.getDocument({
-          data: new Uint8Array(await file.arrayBuffer()),
-          ...pdfCMapOptions,
-        }).promise;
-        const pages: string[] = [];
-        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-          const page = await pdf.getPage(pageNumber);
-          const text = await page.getTextContent();
-          pages.push(text.items.map((item) => ('str' in item ? item.str : '')).join(' '));
-        }
-        extractedText = pages.join('\n').trim();
+        const response = await fetch('/api/extract-pdf', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/pdf',
+            Authorization: `Bearer ${sessionData.session.access_token}`,
+          },
+          body: file,
+        });
+        const payload = await readApiJson(response) as { text?: string; error?: string };
+        if (!response.ok) throw new Error(payload.error || 'تعذر استخراج النص من ملف PDF.');
+        extractedText = payload.text?.trim() ?? '';
         if (!extractedText) throw new Error('No readable text in PDF');
       } catch (error) {
         console.error('PDF extraction error:', error);
+        if (getErrorMessage(error) === unreadablePdfTextError) throw error;
         throw new Error(`فشل استخراج النص: ${getErrorMessage(error)}`);
       }
       assertReadablePdfText(extractedText);
@@ -309,15 +307,11 @@ function LibraryScreen() {
           .single();
         if (insertError) throw insertError;
         try {
-          const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-          if (sessionError) throw sessionError;
-          if (sessionData.session) {
-            void requestMapLessons(
-              insertedDocument.id,
-              extractedText,
-              sessionData.session.access_token,
-            ).catch((lessonError) => console.error('Lesson title generation error:', lessonError));
-          }
+          void requestMapLessons(
+            insertedDocument.id,
+            extractedText,
+            sessionData.session.access_token,
+          ).catch((lessonError) => console.error('Lesson title generation error:', lessonError));
         } catch (lessonError) {
           console.error('Lesson title generation setup error:', lessonError);
         }

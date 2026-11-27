@@ -18,6 +18,14 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
+ * @summary Extract text from an uploaded PDF
+ */
+export const ExtractPdfResponse = zod.object({
+  "text": zod.string()
+})
+
+
+/**
  * @summary Generate a three-scene lesson reel
  */
 export const generateReelsBodyTextMax = 100000;

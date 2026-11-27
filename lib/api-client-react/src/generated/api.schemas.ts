@@ -9,6 +9,10 @@ export interface HealthStatus {
   status: string;
 }
 
+export interface ExtractedPdfText {
+  text: string;
+}
+
 export interface GenerateReelsInput {
   /**
      * @minLength 1
