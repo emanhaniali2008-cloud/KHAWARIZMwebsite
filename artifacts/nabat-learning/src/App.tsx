@@ -669,6 +669,10 @@ function ReelsScreen() {
   const checkpointLocked = Boolean(checkpoint && !checkpointPassed);
 
   useEffect(() => {
+    void fetch('/api/ping').catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (!('speechSynthesis' in window)) return;
     const speech = window.speechSynthesis;
     const previousHandler = speech.onvoiceschanged;
@@ -712,14 +716,34 @@ function ReelsScreen() {
         data.session.user.id,
         routeState?.subjectId,
       );
-      const response = await fetch('/api/learning/reels', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${data.session.access_token}`,
-        },
-        body: JSON.stringify({ text, quiz_score: quizScore }),
-      });
+      const requestBody = JSON.stringify({ text, quiz_score: quizScore });
+      let response: Response | undefined;
+      for (let retry = 0; retry < 2; retry += 1) {
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 60_000);
+        try {
+          response = await fetch('/api/learning/reels', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${data.session.access_token}`,
+            },
+            body: requestBody,
+            signal: controller.signal,
+          });
+          break;
+        } catch (requestError) {
+          const canRetry = requestError instanceof TypeError ||
+            (requestError instanceof DOMException && requestError.name === 'AbortError');
+          if (!canRetry) throw requestError;
+          if (retry === 1) {
+            throw new Error('الخادم كان نائماً وواجه صعوبة في الاستيقاظ. يرجى المحاولة مرة أخرى.');
+          }
+        } finally {
+          window.clearTimeout(timeout);
+        }
+      }
+      if (!response) throw new Error('الخادم كان نائماً وواجه صعوبة في الاستيقاظ. يرجى المحاولة مرة أخرى.');
       const payload = await readApiJson(response) as { scenes: ReelScene[]; error?: string };
       if (!response.ok) throw new Error(payload.error || 'تعذر إنشاء المقاطع.');
       const result = payload as { scenes: ReelScene[] };
@@ -741,7 +765,12 @@ function ReelsScreen() {
       console.error(error);
       if (active) {
         const message = getErrorMessage(error);
-        setError(message === unreadablePdfTextError ? unreadablePdfTextError : `تعذر إنشاء المقاطع: ${message}`);
+        setError(
+          message === unreadablePdfTextError ||
+          message === 'الخادم كان نائماً وواجه صعوبة في الاستيقاظ. يرجى المحاولة مرة أخرى.'
+            ? message
+            : `تعذر إنشاء المقاطع: ${message}`,
+        );
         setLoading(false);
       }
     });
@@ -887,7 +916,7 @@ function ReelsScreen() {
 
   if (loading || error || !scenes.length) return <main className="reels-screen reel-state" dir="rtl">
     <button className="reel-close" aria-label="إغلاق والعودة للمسار" onClick={() => navigate(returnTo)}><X size={20} /></button>
-    <div className="reel-state-card">{loading ? 'جارٍ إعداد المقاطع التعليمية...' : <><p>{error}</p><button className="modal-primary" onClick={() => setAttempt((value) => value + 1)}>إعادة المحاولة</button></>}</div>
+    <div className="reel-state-card">{loading ? 'جاري إيقاظ الخادم وتجهيز الريلز... قد يستغرق هذا بضع ثوانٍ.' : <><p>{error}</p><button className="modal-primary" onClick={() => setAttempt((value) => value + 1)}>إعادة المحاولة</button></>}</div>
   </main>;
 
   const progressWidth = activeScene === scenes.length - 1 ? 100 : ((activeScene + progress / 100) / scenes.length) * 100;
