@@ -22,10 +22,14 @@ export const HealthCheckResponse = zod.object({
  */
 export const generateReelsBodyTextMax = 100000;
 
+export const generateReelsBodyQuizScoreMin = 0;
+export const generateReelsBodyQuizScoreMax = 5;
+
 
 
 export const GenerateReelsBody = zod.object({
-  "text": zod.string().min(1).max(generateReelsBodyTextMax)
+  "text": zod.string().min(1).max(generateReelsBodyTextMax),
+  "quiz_score": zod.int().min(generateReelsBodyQuizScoreMin).max(generateReelsBodyQuizScoreMax)
 })
 
 export const generateReelsResponseScenesItemSceneMax = 3;

@@ -16,7 +16,7 @@ type ReelCheckpoint = { question: string; options: string[]; correctAnswer: stri
 type ReelScene = { scene: number; text_on_screen: string; narration: string; visual_keyword: string; checkpoint: ReelCheckpoint | null };
 type QuizQuestion = { question: string; options: string[]; correctAnswer: string; explanation: string };
 type MapLesson = { id: string; title: string };
-type LessonRouteState = { from?: string; subjectId?: string; lessonId?: string; lessonTitle?: string };
+type LessonRouteState = { from?: string; subjectId?: string; lessonId?: string; lessonTitle?: string; quizScore?: number };
 const lessonGenerationPromises = new Map<string, Promise<MapLesson[]>>();
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 const pdfCMapOptions = {
@@ -25,6 +25,25 @@ const pdfCMapOptions = {
 };
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : JSON.stringify(error) || String(error);
+
+function readStoredQuizScore(userId: string, subjectId?: string) {
+  if (!subjectId) return 0;
+  try {
+    const score = Number(localStorage.getItem(`learning-quiz-score:${userId}:${subjectId}`));
+    return Number.isInteger(score) && score >= 0 && score <= 5 ? score : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function storeQuizScore(userId: string, subjectId: string | undefined, score: number) {
+  if (!subjectId) return;
+  try {
+    localStorage.setItem(`learning-quiz-score:${userId}:${subjectId}`, String(score));
+  } catch (error) {
+    console.error('Quiz score storage error:', error);
+  }
+}
 
 function parseApiJson(raw: string) {
   const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
@@ -640,13 +659,17 @@ function ReelsScreen() {
       const { data, error: sessionError } = await supabase.auth.getSession();
       if (sessionError) throw sessionError;
       if (!data.session) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const quizScore = routeState?.quizScore ?? readStoredQuizScore(
+        data.session.user.id,
+        routeState?.subjectId,
+      );
       const response = await fetch('/api/learning/reels', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${data.session.access_token}`,
         },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, quiz_score: quizScore }),
       });
       const payload = await readApiJson(response) as { scenes: ReelScene[]; error?: string };
       if (!response.ok) throw new Error(payload.error || 'تعذر إنشاء المقاطع.');
@@ -899,14 +922,15 @@ function QuizScreen() {
         0,
       );
       setScore(finalScore);
-      if (finalScore < Math.ceil(questions.length / 2)) {
-        setSubmitted(true);
-        return;
-      }
       if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      storeQuizScore(authData.user.id, routeState?.subjectId, finalScore);
+      if (finalScore < Math.ceil(questions.length / 2)) {
+        setSubmitted(true);
+        return;
+      }
       const { data: existing, error: lookupError } = await supabase
         .from('user_progress')
         .select('lesson_id')
@@ -958,7 +982,7 @@ function QuizScreen() {
       </div>
       {submitted
         ? score < Math.ceil(questions.length / 2)
-          ? <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p>لم تجتز الاختبار. يرجى إعادة الدرس.</p><button className="modal-primary" onClick={() => navigate('/reels', { state: routeState })}>إعادة الدرس</button></footer>
+          ? <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p>لم تجتز الاختبار. يرجى إعادة الدرس.</p><button className="modal-primary" onClick={() => navigate('/reels', { state: { ...(routeState ?? {}), quizScore: score } })}>إعادة الدرس</button></footer>
           : <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p>أحسنتِ، أُضيف الدرس إلى تقدمك.</p><button className="modal-primary" onClick={() => navigate(routeState?.from ?? '/')}>العودة إلى المسار</button></footer>
         : <footer className="quiz-footer"><button className="modal-primary" disabled={busy || Object.keys(answers).length !== questions.length} onClick={submitQuiz}>{busy ? 'جارٍ حفظ التقدم...' : 'إرسال الإجابات وإكمال الدرس'}</button></footer>}
     </>}

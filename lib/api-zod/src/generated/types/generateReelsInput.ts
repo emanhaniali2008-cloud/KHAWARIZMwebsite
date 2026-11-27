@@ -12,4 +12,9 @@ export interface GenerateReelsInput {
      * @maxLength 100000
      */
   text: string;
+  /**
+     * @minimum 0
+     * @maximum 5
+     */
+  quiz_score: number;
 }

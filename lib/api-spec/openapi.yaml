@@ -122,7 +122,11 @@ components:
           type: string
           minLength: 1
           maxLength: 100000
-      required: [text]
+        quiz_score:
+          type: integer
+          minimum: 0
+          maximum: 5
+      required: [text, quiz_score]
     ReelCheckpoint:
       type: object
       properties:
