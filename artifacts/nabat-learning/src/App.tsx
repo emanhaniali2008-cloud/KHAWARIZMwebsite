@@ -548,6 +548,7 @@ function ReelsScreen() {
       return;
     }
     if (next !== activeScene && scenes[next]) {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
       setActiveScene(next);
       setCheckpointPassed(false);
       setProgress(0);
