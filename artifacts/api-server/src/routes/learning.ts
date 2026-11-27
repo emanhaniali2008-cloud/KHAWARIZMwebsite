@@ -44,7 +44,7 @@ async function generateJson(prompt: string): Promise<unknown> {
   const ai = makeGeminiClient();
   if (!ai) throw new Error("Gemini API key is not configured on the server.");
   const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
+    model: "gemini-3.8-flash",
     contents: prompt,
     config: { responseMimeType: "application/json", maxOutputTokens: 8192 },
   });

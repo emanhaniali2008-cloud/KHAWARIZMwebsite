@@ -3,7 +3,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate,
 import {
   Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library,
   MessageSquare, MoreHorizontal, Pencil, Play, Plus, Send, Sparkles, User,
-  Volume2, X, type LucideIcon,
+  Trash2, Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -110,6 +110,7 @@ function LibraryScreen() {
   const fileInput = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const [uploading, setUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [documents, setDocuments] = useState<{ id: string; title: string }[]>([]);
   const [loadingDocuments, setLoadingDocuments] = useState(true);
   const [documentsError, setDocumentsError] = useState('');
@@ -241,6 +242,39 @@ function LibraryScreen() {
     }
   };
 
+  const deleteDocument = async (document: { id: string; title: string }) => {
+    if (!window.confirm('هل أنت متأكد من حذف هذه المادة؟')) return;
+    if (!supabase) {
+      window.alert('إعدادات الاتصال غير مكتملة.');
+      return;
+    }
+    const originalIndex = documents.findIndex((item) => item.id === document.id);
+    setDeletingId(document.id);
+    setDocuments((current) => current.filter((item) => item.id !== document.id));
+    try {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const { error } = await supabase
+        .from('documents')
+        .delete()
+        .eq('id', document.id)
+        .eq('user_id', authData.user.id);
+      if (error) throw error;
+    } catch (error) {
+      console.error('Delete material error:', error);
+      setDocuments((current) => {
+        if (current.some((item) => item.id === document.id)) return current;
+        const restored = [...current];
+        restored.splice(Math.min(originalIndex, restored.length), 0, document);
+        return restored;
+      });
+      window.alert(`تعذر حذف المادة: ${getErrorMessage(error)}`);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return <main className="screen" dir="rtl">
     <ScreenHeader />
     <div className="page-wrap library-page">
@@ -258,9 +292,18 @@ function LibraryScreen() {
               <span className="subject-card-copy"><strong>{document.title}</strong><small>منهج PDF</small></span>
               <ChevronLeft size={18} className="subject-arrow" />
             </Link>
-            <button className="subject-edit" type="button" aria-label="تعديل اسم المادة" onClick={() => window.alert('تعديل اسم المادة سيتم إضافته قريباً')}>
-              <Pencil size={14} />
-            </button>
+            <div className="subject-actions">
+              <button className="subject-edit" type="button" aria-label="تعديل اسم المادة" onClick={() => window.alert('تعديل اسم المادة سيتم إضافته قريباً')}>
+                <Pencil size={14} />
+              </button>
+              <button
+                className="subject-delete"
+                type="button"
+                aria-label={`حذف ${document.title}`}
+                disabled={deletingId === document.id}
+                onClick={() => deleteDocument(document)}
+              ><Trash2 size={14} /></button>
+            </div>
           </div>
         ))}
         <button className="subject-card add-subject-card" onClick={openPdfPicker} disabled={uploading}>

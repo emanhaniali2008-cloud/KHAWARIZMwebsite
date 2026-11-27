@@ -82,7 +82,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .subject-card-wrap { position: relative; }
 .subject-card-link { height: 100%; }
 .subject-card { min-height: 150px; position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 16px; border: 1px solid #e8dfd0; border-radius: 20px; background: #fffdf7; color: var(--forest); text-align: right; text-decoration: none; box-shadow: 0 5px 16px rgba(50,67,46,.05); }
-.subject-edit { position: absolute; z-index: 2; top: 12px; left: 12px; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 50%; background: #f0ecdf; color: var(--moss); }
+.subject-actions { position:absolute; z-index:2; top:12px; left:12px; display:flex; gap:5px; }
+.subject-edit, .subject-delete { width:28px; height:28px; display:grid; place-items:center; border:0; border-radius:50%; }
+.subject-edit { background:#f0ecdf; color:var(--moss); }
+.subject-delete { background:#f8e9e5; color:#a6423e; }
+.subject-delete:disabled { opacity:.5; }
 .subject-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 14px; color: var(--forest); background: #e8ecdf; }
 .subject-card-copy { display: flex; flex-direction: column; gap: 2px; }
 .subject-card-copy strong { font-size: 14px; }
