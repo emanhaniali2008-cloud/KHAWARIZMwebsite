@@ -11,6 +11,18 @@ tags:
   - name: health
     description: Health operations
 paths:
+  /ping:
+    get:
+      operationId: ping
+      tags: [health]
+      summary: Ping server
+      responses:
+        "200":
+          description: Server is reachable
+          content:
+            text/plain:
+              schema:
+                type: string
   /healthz:
     get:
       operationId: healthCheck

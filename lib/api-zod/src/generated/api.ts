@@ -9,6 +9,12 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Ping server
+ */
+export const PingResponse = zod.string()
+
+
+/**
  * Returns server health status
  * @summary Health check
  */
