@@ -1,12 +1,3 @@
-const uint8ArrayPrototype = Uint8Array.prototype as unknown as {
-  toHex?: (this: Uint8Array) => string;
-};
-if (typeof uint8ArrayPrototype.toHex !== 'function') {
-  uint8ArrayPrototype.toHex = function () {
-    return Array.from(this).map((byte) => byte.toString(16).padStart(2, '0')).join('');
-  };
-}
-
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -16,12 +7,12 @@ import {
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
 import * as pdfjsLib from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg';
 import supabase from '@/lib/supabase.js';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : JSON.stringify(error) || String(error);
 
