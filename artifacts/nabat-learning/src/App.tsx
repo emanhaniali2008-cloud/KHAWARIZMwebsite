@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library,
-  MessageSquare, MoreHorizontal, Pencil, Play, Plus, Send, Sparkles, User,
+  MessageSquare, MoreHorizontal, Pause, Pencil, Play, Plus, Send, Sparkles, User,
   Trash2, Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
@@ -39,14 +39,6 @@ async function readApiJson(response: Response) {
     if (!response.ok) throw new Error(raw || `HTTP ${response.status}`);
     throw new Error('استجابة الخادم غير صالحة. يرجى المحاولة مرة أخرى.');
   }
-}
-
-function speakNarration(text: string) {
-  if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = /[\u0600-\u06FF]/.test(text) ? 'ar-SA' : 'en-US';
-  window.speechSynthesis.speak(utterance);
 }
 
 async function loadDocumentText(subjectId?: string) {
@@ -596,7 +588,7 @@ function MapScreen() {
 function ReelsScreen() {
   const [liked, setLiked] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(false);
   const [scenes, setScenes] = useState<ReelScene[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -606,6 +598,8 @@ function ReelsScreen() {
   const [checkpointPassed, setCheckpointPassed] = useState(false);
   const [answerError, setAnswerError] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const elapsedRef = useRef(0);
   const navigate = useNavigate();
   const location = useLocation();
   const routeState = location.state as LessonRouteState | null;
@@ -616,6 +610,10 @@ function ReelsScreen() {
   useEffect(() => {
     if (!('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
+    utteranceRef.current = null;
+    elapsedRef.current = 0;
+    setPlaying(false);
+    setProgress(0);
     return () => window.speechSynthesis.cancel();
   }, [activeScene]);
 
@@ -670,19 +668,28 @@ function ReelsScreen() {
   useEffect(() => {
     if (!scenes.length || loading || !playing || checkpointLocked || activeScene >= scenes.length - 1) return;
     const started = Date.now();
-    setProgress(0);
+    const elapsedBeforeStart = elapsedRef.current;
+    let completed = false;
     const timer = window.setInterval(() => {
-      const elapsed = Date.now() - started;
+      const elapsed = elapsedBeforeStart + Date.now() - started;
       setProgress(Math.min(100, (elapsed / 15000) * 100));
       if (elapsed >= 15000) {
+        completed = true;
         window.clearInterval(timer);
+        elapsedRef.current = 0;
+        setPlaying(false);
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        utteranceRef.current = null;
         const nextScene = activeScene + 1;
         containerRef.current?.scrollTo({ top: nextScene * containerRef.current.clientHeight, behavior: 'smooth' });
         setActiveScene(nextScene);
         setCheckpointPassed(false);
       }
     }, 100);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      if (!completed) elapsedRef.current = Math.min(15000, elapsedBeforeStart + Date.now() - started);
+    };
   }, [activeScene, checkpointLocked, loading, playing, scenes]);
 
   useEffect(() => {
@@ -701,10 +708,45 @@ function ReelsScreen() {
     }
     if (next !== activeScene && scenes[next]) {
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      utteranceRef.current = null;
+      elapsedRef.current = 0;
+      setPlaying(false);
       setActiveScene(next);
       setCheckpointPassed(false);
       setProgress(0);
     }
+  };
+
+  const togglePlayback = (text: string) => {
+    if (playing) {
+      if ('speechSynthesis' in window) window.speechSynthesis.pause();
+      setPlaying(false);
+      return;
+    }
+    if (utteranceRef.current && 'speechSynthesis' in window) {
+      window.speechSynthesis.resume();
+      setPlaying(true);
+      return;
+    }
+    if ('speechSynthesis' in window) {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = /[\u0600-\u06FF]/.test(text) ? 'ar-SA' : 'en-US';
+      utterance.onend = () => {
+        if (utteranceRef.current === utterance) {
+          utteranceRef.current = null;
+          setPlaying(false);
+        }
+      };
+      utterance.onerror = () => {
+        if (utteranceRef.current === utterance) {
+          utteranceRef.current = null;
+          setPlaying(false);
+        }
+      };
+      utteranceRef.current = utterance;
+      window.speechSynthesis.speak(utterance);
+    }
+    setPlaying(true);
   };
 
   if (loading || error || !scenes.length) return <main className="reels-screen reel-state" dir="rtl">
@@ -724,13 +766,13 @@ function ReelsScreen() {
           backgroundPosition: 'center',
           backgroundSize: 'cover',
         }}><div className="reel-orbit" /><div className="reel-core" /></div>
-        <div className="reel-top"><button className="icon-button" aria-label="قراءة التعليق الصوتي" data-testid={`button-reel-speech-top-${scene.scene}`} onClick={() => speakNarration(scene.narration)}><Volume2 size={19} /></button><div className="brand"><img src={logo} alt="" className="brand-mark" /><span className="brand-name">لحظة تعلّم</span></div></div>
+        <div className="reel-top"><button className="icon-button" aria-label={playing ? 'إيقاف الصوت' : 'تشغيل الصوت'} data-testid={`button-reel-speech-top-${scene.scene}`} onClick={() => togglePlayback(scene.narration)}><Volume2 size={19} /></button><div className="brand"><img src={logo} alt="" className="brand-mark" /><span className="brand-name">لحظة تعلّم</span></div></div>
         <button className="reel-close" aria-label="إغلاق والعودة للمسار" onClick={() => navigate(returnTo)}><X size={20} /></button>
-        <button className="reel-center-play" aria-label={playing ? 'إيقاف المقطع' : 'تشغيل المقطع'} onClick={() => setPlaying(!playing)}>{playing ? null : <Play size={23} fill="currentColor" />}</button>
+        <button className="reel-center-play" aria-label={playing ? 'إيقاف المقطع' : 'تشغيل المقطع'} onClick={() => togglePlayback(scene.narration)}>{playing ? <Pause size={23} fill="currentColor" /> : <Play size={23} fill="currentColor" />}</button>
         <aside className="reel-actions">
           <button className={`reel-action ${liked ? 'selected' : ''}`} onClick={() => setLiked(!liked)} aria-label={liked ? 'إزالة الإعجاب' : 'إعجاب'}><Heart fill={liked ? 'currentColor' : 'none'} /><span>{liked ? '١٫٣ ألف' : '١٫٢ ألف'}</span></button>
           <button className={`reel-action ${saved ? 'selected' : ''}`} onClick={() => setSaved(!saved)} aria-label={saved ? 'إزالة من المحفوظات' : 'حفظ المقطع'}><Bookmark fill={saved ? 'currentColor' : 'none'} /><span>{saved ? 'تم الحفظ' : 'حفظ'}</span></button>
-          <button className="reel-action" onClick={() => speakNarration(scene.narration)} aria-label="قراءة التعليق الصوتي" data-testid={`button-reel-speech-${scene.scene}`}><Volume2 /><span>الصوت</span></button>
+          <button className="reel-action" onClick={() => togglePlayback(scene.narration)} aria-label={playing ? 'إيقاف الصوت' : 'تشغيل الصوت'} data-testid={`button-reel-speech-${scene.scene}`}><Volume2 /><span>{playing ? 'إيقاف' : 'الصوت'}</span></button>
         </aside>
         <div className="reel-content">
           <span className="reel-tag">{routeState?.lessonTitle || 'لحظة تعلّم'} · المشهد {index + 1}</span>
