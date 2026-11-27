@@ -23,8 +23,17 @@ const pdfCMapOptions = {
   cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
   cMapPacked: true,
 };
+const unreadablePdfTextError = 'تعذر قراءة النص العربي من الملف. يرجى التأكد من أن الملف نصي وليس صورة.';
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : JSON.stringify(error) || String(error);
+
+function assertReadablePdfText(text: string) {
+  const looksGarbled = /�/.test(text) ||
+    /»\s*WO½U!\s*«/i.test(text) ||
+    /\bW(?:\s+W){2,}\s+Ÿ\s+ÿ/i.test(text) ||
+    /(?:Ã.|Â.|Ø.|Ù.){2,}/u.test(text);
+  if (looksGarbled) throw new Error(unreadablePdfTextError);
+}
 
 function readStoredQuizScore(userId: string, subjectId?: string) {
   if (!subjectId) return 0;
@@ -76,7 +85,9 @@ async function loadDocumentText(subjectId?: string) {
     .eq('user_id', authData.user.id)
     .maybeSingle();
   if (error) throw error;
-  return data?.extracted_text ?? '';
+  const text = data?.extracted_text ?? '';
+  assertReadablePdfText(text);
+  return text;
 }
 
 function makeLessonId(subjectId: string, index: number) {
@@ -102,6 +113,7 @@ function readCachedLessons(subjectId: string): MapLesson[] | null {
 }
 
 function requestMapLessons(subjectId: string, text: string, accessToken: string): Promise<MapLesson[]> {
+  assertReadablePdfText(text);
   const existing = lessonGenerationPromises.get(subjectId);
   if (existing) return existing;
   const pending = (async () => {
@@ -281,6 +293,7 @@ function LibraryScreen() {
         console.error('PDF extraction error:', error);
         throw new Error(`فشل استخراج النص: ${getErrorMessage(error)}`);
       }
+      assertReadablePdfText(extractedText);
 
       try {
         const { data: insertedDocument, error: insertError } = await supabase
@@ -322,7 +335,8 @@ function LibraryScreen() {
       }
     } catch (error) {
       console.error('Upload Error:', error);
-      window.alert(`تعذر رفع المنهج: ${getErrorMessage(error)}`);
+      const message = getErrorMessage(error);
+      window.alert(message === unreadablePdfTextError ? unreadablePdfTextError : `تعذر رفع المنهج: ${message}`);
     } finally {
       setUploading(false);
     }
@@ -471,7 +485,8 @@ function MapScreen() {
     loadSubject().catch((error) => {
       console.error('Lesson map load error:', error);
       if (active) {
-        setLessonsError(`تعذر تحميل الدروس: ${getErrorMessage(error)}`);
+        const message = getErrorMessage(error);
+        setLessonsError(message === unreadablePdfTextError ? unreadablePdfTextError : `تعذر تحميل الدروس: ${message}`);
         setLessonsLoading(false);
       }
     });
@@ -691,7 +706,8 @@ function ReelsScreen() {
     generate().catch((error) => {
       console.error(error);
       if (active) {
-        setError(`تعذر إنشاء المقاطع: ${getErrorMessage(error)}`);
+        const message = getErrorMessage(error);
+        setError(message === unreadablePdfTextError ? unreadablePdfTextError : `تعذر إنشاء المقاطع: ${message}`);
         setLoading(false);
       }
     });
@@ -906,7 +922,7 @@ function QuizScreen() {
         const message = networkFailure
           ? 'تعذر الاتصال بالخادم. يرجى المحاولة مرة أخرى.'
           : getErrorMessage(error);
-        setError(`تعذر إنشاء الاختبار: ${message}`);
+        setError(message === unreadablePdfTextError ? unreadablePdfTextError : `تعذر إنشاء الاختبار: ${message}`);
         setLoading(false);
       }
     });
@@ -927,7 +943,7 @@ function QuizScreen() {
       if (authError) throw authError;
       if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
       storeQuizScore(authData.user.id, routeState?.subjectId, finalScore);
-      if (finalScore < Math.ceil(questions.length / 2)) {
+      if (finalScore < Math.ceil(questions.length * 0.6)) {
         setSubmitted(true);
         return;
       }
@@ -981,9 +997,9 @@ function QuizScreen() {
         </section>)}
       </div>
       {submitted
-        ? score < Math.ceil(questions.length / 2)
-          ? <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p>لم تجتز الاختبار. يرجى إعادة الدرس.</p><button className="modal-primary" onClick={() => navigate('/reels', { state: { ...(routeState ?? {}), quizScore: score } })}>إعادة الدرس</button></footer>
-          : <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p>أحسنتِ، أُضيف الدرس إلى تقدمك.</p><button className="modal-primary" onClick={() => navigate(routeState?.from ?? '/')}>العودة إلى المسار</button></footer>
+        ? score < Math.ceil(questions.length * 0.6)
+          ? <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p className="quiz-result-failure">لم تجتز الاختبار. يرجى إعادة الدرس.</p><button className="modal-primary" onClick={() => navigate('/reels', { state: { ...(routeState ?? {}), quizScore: score } })}>إعادة الدرس</button></footer>
+          : <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p className="quiz-result-success">ألف مبروك! لقد اجتزت الاختبار بنجاح.</p><button className="modal-primary" onClick={() => navigate(routeState?.from ?? '/')}>العودة إلى المسار</button></footer>
         : <footer className="quiz-footer"><button className="modal-primary" disabled={busy || Object.keys(answers).length !== questions.length} onClick={submitQuiz}>{busy ? 'جارٍ حفظ التقدم...' : 'إرسال الإجابات وإكمال الدرس'}</button></footer>}
     </>}
   </main>;

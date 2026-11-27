@@ -226,6 +226,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .quiz-message { margin:auto; max-width:360px; padding:20px; text-align:center; color:var(--forest); }
 .quiz-footer { padding:12px 16px max(12px,env(safe-area-inset-bottom)); border-top:1px solid #e7dece; background:#fbf8f1; }
 .quiz-footer p { margin:0 0 8px; text-align:center; color:var(--moss); font-size:12px; }
+.quiz-footer p.quiz-result-success { color:#2f7048; font-weight:700; }
+.quiz-footer p.quiz-result-failure { color:#a3443d; font-weight:700; }
 .quiz-footer .modal-primary:disabled { opacity:.65; }
 
 .tutor-page { height:100dvh; min-height:650px; display:flex; flex-direction:column; padding-bottom:78px; }
