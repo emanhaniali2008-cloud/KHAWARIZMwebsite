@@ -29,6 +29,17 @@ function makeGeminiClient(): GoogleGenAI | null {
   return apiKey ? new GoogleGenAI({ apiKey }) : null;
 }
 
+function parseGeneratedJson(raw: string): unknown {
+  const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  return JSON.parse(cleaned);
+}
+
+function publicErrorMessage(error: unknown): string {
+  const key = process.env.GEMINI_API_KEY;
+  const message = error instanceof Error ? error.message : String(error);
+  return key ? message.replaceAll(key, "[redacted]") : message;
+}
+
 async function generateJson(prompt: string): Promise<unknown> {
   const ai = makeGeminiClient();
   if (!ai) throw new Error("Gemini API key is not configured on the server.");
@@ -38,7 +49,7 @@ async function generateJson(prompt: string): Promise<unknown> {
     config: { responseMimeType: "application/json", maxOutputTokens: 8192 },
   });
   if (!response.text) throw new Error("Gemini returned an empty response.");
-  return JSON.parse(response.text);
+  return parseGeneratedJson(response.text);
 }
 
 router.post("/learning/reels", async (req, res): Promise<void> => {
@@ -65,7 +76,7 @@ router.post("/learning/reels", async (req, res): Promise<void> => {
     res.json(result);
   } catch (error) {
     req.log.error({ err: error }, "Reel generation failed");
-    res.status(502).json({ error: "تعذر إنشاء المقاطع الآن. حاول مرة أخرى." });
+    res.status(502).json({ error: publicErrorMessage(error) });
   }
 });
 
@@ -90,7 +101,7 @@ router.post("/learning/quiz", async (req, res): Promise<void> => {
     res.json(result);
   } catch (error) {
     req.log.error({ err: error }, "Quiz generation failed");
-    res.status(502).json({ error: "تعذر إنشاء الاختبار الآن. حاول مرة أخرى." });
+    res.status(502).json({ error: publicErrorMessage(error) });
   }
 });
 

@@ -20,6 +20,21 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : JSON.stringify(error) || String(error);
 
+function parseApiJson(raw: string) {
+  const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  return JSON.parse(cleaned) as unknown;
+}
+
+async function readApiJson(response: Response) {
+  const raw = await response.text();
+  try {
+    return parseApiJson(raw);
+  } catch (error) {
+    if (!response.ok) throw new Error(raw || `HTTP ${response.status}`);
+    throw error;
+  }
+}
+
 async function loadDocumentText(subjectId?: string) {
   if (!supabase || !subjectId) return '';
   const { data: authData, error: authError } = await supabase.auth.getUser();
@@ -93,6 +108,7 @@ function ScreenHeader({ showBell = true }: { showBell?: boolean }) {
 
 function LibraryScreen() {
   const fileInput = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
   const [uploading, setUploading] = useState(false);
   const [documents, setDocuments] = useState<{ id: string; title: string }[]>([]);
   const [loadingDocuments, setLoadingDocuments] = useState(true);
@@ -193,7 +209,7 @@ function LibraryScreen() {
       }
 
       try {
-        const { error: insertError } = await supabase
+        const { data: insertedDocument, error: insertError } = await supabase
           .from('documents')
           .insert({
             id: crypto.randomUUID(),
@@ -201,14 +217,22 @@ function LibraryScreen() {
             title: file.name,
             extracted_text: extractedText,
             created_at: new Date().toISOString(),
-          });
+          })
+          .select('id')
+          .single();
         if (insertError) throw insertError;
+        navigate('/quiz', {
+          state: {
+            from: `/map/${insertedDocument.id}`,
+            subjectId: insertedDocument.id,
+            lessonId: makeLessonId(insertedDocument.id, 0),
+            lessonTitle: file.name,
+          } satisfies LessonRouteState,
+        });
       } catch (error) {
         console.error('Supabase insert error:', error);
         throw new Error(`فشل حفظ المنهج: ${getErrorMessage(error)}`);
       }
-      window.alert('تم رفع المنهج بنجاح!');
-      window.location.reload();
     } catch (error) {
       console.error('Upload Error:', error);
       window.alert(`تعذر رفع المنهج: ${getErrorMessage(error)}`);
@@ -403,7 +427,7 @@ function ReelsScreen() {
         },
         body: JSON.stringify({ text }),
       });
-      const payload = await response.json();
+      const payload = await readApiJson(response) as { scenes: ReelScene[]; error?: string };
       if (!response.ok) throw new Error(payload.error || 'تعذر إنشاء المقاطع.');
       const result = payload as { scenes: ReelScene[] };
       if (result.scenes.length !== 3 || !result.scenes[1]?.checkpoint) {
@@ -416,9 +440,10 @@ function ReelsScreen() {
     };
     setLoading(true);
     setError('');
-    generate().catch((cause) => {
+    generate().catch((error) => {
+      console.error(error);
       if (active) {
-        setError(getErrorMessage(cause));
+        setError(`تعذر إنشاء المقاطع: ${getErrorMessage(error)}`);
         setLoading(false);
       }
     });
@@ -542,7 +567,7 @@ function QuizScreen() {
         },
         body: JSON.stringify({ text }),
       });
-      const payload = await response.json();
+      const payload = await readApiJson(response) as { questions: QuizQuestion[]; error?: string };
       if (!response.ok) throw new Error(payload.error || 'تعذر إنشاء الاختبار.');
       const result = payload as { questions: QuizQuestion[] };
       if (result.questions.length !== 5) throw new Error('الاختبار لم يكتمل.');
@@ -553,9 +578,10 @@ function QuizScreen() {
     };
     setLoading(true);
     setError('');
-    generate().catch((cause) => {
+    generate().catch((error) => {
+      console.error(error);
       if (active) {
-        setError(getErrorMessage(cause));
+        setError(`تعذر إنشاء الاختبار: ${getErrorMessage(error)}`);
         setLoading(false);
       }
     });
