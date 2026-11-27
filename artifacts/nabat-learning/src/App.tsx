@@ -26,15 +26,16 @@ function parseApiJson(raw: string) {
 }
 
 async function readApiJson(response: Response) {
-  if (response.headers.get('content-type')?.toLowerCase().includes('text/html')) {
-    throw new Error('خطأ في الاتصال بالخادم. يرجى المحاولة لاحقاً.');
+  const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+  if (!contentType.includes('json')) {
+    throw new Error('تعذر الاتصال بالخادم. يرجى المحاولة مرة أخرى.');
   }
   const raw = await response.text();
   try {
     return parseApiJson(raw);
   } catch (error) {
     if (!response.ok) throw new Error(raw || `HTTP ${response.status}`);
-    throw error;
+    throw new Error('استجابة الخادم غير صالحة. يرجى المحاولة مرة أخرى.');
   }
 }
 
@@ -672,7 +673,12 @@ function QuizScreen() {
     generate().catch((error) => {
       console.error(error);
       if (active) {
-        setError(`تعذر إنشاء الاختبار: ${getErrorMessage(error)}`);
+        const networkFailure = error instanceof TypeError ||
+          (error instanceof DOMException && error.name === 'AbortError');
+        const message = networkFailure
+          ? 'تعذر الاتصال بالخادم. يرجى المحاولة مرة أخرى.'
+          : getErrorMessage(error);
+        setError(`تعذر إنشاء الاختبار: ${message}`);
         setLoading(false);
       }
     });
