@@ -653,6 +653,7 @@ function ReelsScreen() {
   const [answerError, setAnswerError] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const elapsedRef = useRef(0);
   const navigate = useNavigate();
   const location = useLocation();
@@ -663,7 +664,21 @@ function ReelsScreen() {
 
   useEffect(() => {
     if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
+    const speech = window.speechSynthesis;
+    const previousHandler = speech.onvoiceschanged;
+    const updateVoices = (event: Event) => {
+      voicesRef.current = speech.getVoices();
+      previousHandler?.call(speech, event);
+    };
+    speech.onvoiceschanged = updateVoices;
+    voicesRef.current = speech.getVoices();
+    return () => {
+      if (speech.onvoiceschanged === updateVoices) speech.onvoiceschanged = previousHandler;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return;
     utteranceRef.current = null;
     elapsedRef.current = 0;
     setPlaying(false);
@@ -791,7 +806,7 @@ function ReelsScreen() {
       const utterance = new SpeechSynthesisUtterance(text);
       const isArabic = /[\u0600-\u06FF]/.test(text);
       utterance.lang = isArabic ? 'ar-SA' : 'en-US';
-      const voice = window.speechSynthesis.getVoices().find((item) =>
+      const voice = voicesRef.current.find((item) =>
         item.lang.toLowerCase().includes(isArabic ? 'ar' : 'en')
       );
       if (voice) utterance.voice = voice;
