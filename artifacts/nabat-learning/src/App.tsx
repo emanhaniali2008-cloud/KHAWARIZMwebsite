@@ -1517,8 +1517,10 @@ function WhiteboardScreen() {
 }
 
 function ProfileScreen() {
+  const navigate = useNavigate();
   const [profileName, setProfileName] = useState('');
-  const [profileStats, setProfileStats] = useState({ lessons: 0, points: 0, streak: 0 });
+  const [profileStats, setProfileStats] = useState({ lessonsCompleted: 0, points: 0, streak: 0 });
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -1533,15 +1535,12 @@ function ProfileScreen() {
       if (!user) return;
       const { data: rows, error: progressError } = await supabase
         .from('user_progress')
-        .select('*')
+        .select('status,created_at')
         .eq('user_id', user.id);
       if (progressError) throw progressError;
       const completedRows = (rows ?? []).filter((row) => row.status === 'completed');
-      const completedLessons = new Set(completedRows.map((row) => row.lesson_id).filter(Boolean));
-      const points = completedRows.reduce((total, row) => {
-        const rowPoints = Number(row.points ?? row.points_earned ?? row.score ?? 0);
-        return total + (Number.isFinite(rowPoints) ? rowPoints : 0);
-      }, 0);
+      const lessonsCompleted = completedRows.length;
+      const points = lessonsCompleted * 100;
       const activityDates = new Set(completedRows.flatMap((row) =>
         typeof row.created_at === 'string' ? [row.created_at.slice(0, 10)] : []
       ));
@@ -1559,7 +1558,7 @@ function ProfileScreen() {
         dateKey = cursor.toISOString().slice(0, 10);
       }
       if (active) {
-        setProfileStats({ lessons: completedLessons.size, points, streak });
+        setProfileStats({ lessonsCompleted, points, streak });
       }
     };
     loadProfile().catch((error) => console.error(error));
@@ -1581,6 +1580,23 @@ function ProfileScreen() {
     }
   };
 
+  const logout = async () => {
+    if (!supabase || !window.confirm('هل أنت متأكد من تسجيل الخروج؟')) return;
+    setSigningOut(true);
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+      setProfileName('');
+      setProfileStats({ lessonsCompleted: 0, points: 0, streak: 0 });
+      navigate('/', { replace: true });
+    } catch (error) {
+      console.error('Profile sign-out error:', error);
+      window.alert('تعذر تسجيل الخروج. حاول مرة أخرى.');
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
   return <main className="screen" dir="rtl">
     <ScreenHeader showBell={false} />
     <div className="page-wrap"><div className="eyebrow">مساحتي</div><h1 className="page-title">ملفي الشخصي</h1></div>
@@ -1588,7 +1604,7 @@ function ProfileScreen() {
       <span className="level-chip">المستوى ٥ · مستكشفة</span>
       <div className="profile-main"><div className="profile-avatar">{profileName.slice(0, 1) || '؟'}</div><div><div className="profile-name-row"><h1>{profileName || 'المستخدم'}</h1><button className="profile-edit-button" type="button" aria-label="تعديل الاسم" onClick={editProfileName}><Pencil size={14} /></button></div><p>تنمو بالمعرفة كل يوم</p></div></div>
       <div className="profile-stats">
-        <div className="profile-stat"><strong>{profileStats.lessons.toLocaleString('ar')}</strong><span>درساً مكتملاً</span></div>
+        <div className="profile-stat"><strong>{profileStats.lessonsCompleted.toLocaleString('ar')}</strong><span>درساً مكتملاً</span></div>
         <div className="profile-stat"><strong>{profileStats.streak.toLocaleString('ar')}</strong><span>أيام متتالية</span></div>
         <div className="profile-stat"><strong>{profileStats.points.toLocaleString('ar')}</strong><span>نقطة نمو</span></div>
       </div>
@@ -1607,6 +1623,12 @@ function ProfileScreen() {
       <div className="progress-item"><div className="progress-icon"><Award size={20} /></div><div className="progress-copy"><strong>إنجازاتي</strong><small>حصلتِ على ٣ شارات</small></div><span className="progress-value">٣ شارات</span></div>
     </div>
     <p className="profile-footnote">كل خطوة تعلّم هي بذرة لمستقبل أجمل.</p>
+    <button
+      type="button"
+      className="mx-auto my-4 block rounded-xl border border-red-300 px-4 py-3 text-sm font-semibold text-red-700"
+      disabled={signingOut}
+      onClick={logout}
+    >{signingOut ? 'جارٍ تسجيل الخروج...' : 'تسجيل الخروج / تبديل الحساب'}</button>
     <BottomNav />
   </main>;
 }
