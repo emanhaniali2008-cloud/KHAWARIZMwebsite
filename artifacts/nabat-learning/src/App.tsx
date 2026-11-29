@@ -351,15 +351,6 @@ function LibraryScreen() {
           { id: insertedDocument.id, title: file.name },
           ...current.filter((document) => document.id !== insertedDocument.id),
         ]);
-        try {
-          void requestMapLessons(
-            insertedDocument.id,
-            extractedText,
-            sessionData.session.access_token,
-          ).catch((lessonError) => console.error('Lesson title generation error:', lessonError));
-        } catch (lessonError) {
-          console.error('Lesson title generation setup error:', lessonError);
-        }
         setStudyLanguage('');
         setPendingQuiz({
           from: `/map/${insertedDocument.id}`,
