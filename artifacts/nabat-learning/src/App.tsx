@@ -206,6 +206,14 @@ function LibraryScreen() {
   const [documents, setDocuments] = useState<{ id: string; title: string }[]>([]);
   const [loadingDocuments, setLoadingDocuments] = useState(true);
   const [documentsError, setDocumentsError] = useState('');
+  const [studyLanguage, setStudyLanguage] = useState<'ar' | 'en' | ''>('');
+  const [pendingQuiz, setPendingQuiz] = useState<{
+    from: string;
+    subjectId: string;
+    lessonId: string;
+    lessonTitle: string;
+    initialAssessment: true;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -329,14 +337,13 @@ function LibraryScreen() {
         } catch (lessonError) {
           console.error('Lesson title generation setup error:', lessonError);
         }
-        navigate('/quiz', {
-          state: {
-            from: `/map/${insertedDocument.id}`,
-            subjectId: insertedDocument.id,
-            lessonId: makeLessonId(insertedDocument.id, 0),
-            lessonTitle: file.name,
-            initialAssessment: true,
-          } satisfies LessonRouteState,
+        setStudyLanguage('');
+        setPendingQuiz({
+          from: `/map/${insertedDocument.id}`,
+          subjectId: insertedDocument.id,
+          lessonId: makeLessonId(insertedDocument.id, 0),
+          lessonTitle: file.name,
+          initialAssessment: true,
         });
       } catch (error) {
         console.error('Supabase insert error:', error);
@@ -450,6 +457,71 @@ function LibraryScreen() {
       <p className="text-xs text-gray-500 text-center mt-4">ملاحظة: هذه نسخة تجريبية. هناك خلل في الصوت حالياً، ولم نتمكن من توليد فيديو حقيقي، ولكن تمت محاكاة الريلز باستخدام الصور والنصوص.</p>
       <p className="text-xs text-gray-500 text-center mt-4">ملاحظة: إذا تعذّر إنشاء الاختبار، يرجى إعادة المحاولة. إذا استمرت المشكلة، فقد يكون السبب عدم توافق صيغة الملف أو نوعه. يُرجى التأكد من أن الملف يستوفي شروط رفع الملفات المذكورة أعلاه، أو تجربة رفع ملف آخر متوافق.</p>
     </div>
+    {pendingQuiz && <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5" role="presentation">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="study-language-title"
+        style={{ width: 'min(100%, 380px)', borderRadius: 24, padding: 28, background: '#D6A84F', color: '#183D32', boxShadow: '0 24px 70px rgba(16,39,28,.28)' }}
+      >
+        <h2 id="study-language-title" style={{ margin: '0 0 20px', textAlign: 'center', fontSize: 23, fontWeight: 800, lineHeight: 1.5 }}>
+          اختر اللغة المناسبة لدراسة هذا الملف
+        </h2>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 18 }}>
+          {([{ value: 'ar', label: 'عربي' }, { value: 'en', label: 'إنجليزي' }] as const).map((option) => (
+            <label
+              key={option.value}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                minHeight: 52,
+                borderRadius: 14,
+                border: `2px solid ${studyLanguage === option.value ? '#183D32' : 'rgba(24,61,50,.25)'}`,
+                background: '#F5F1E7',
+                color: '#183D32',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="radio"
+                name="study-language"
+                value={option.value}
+                checked={studyLanguage === option.value}
+                onChange={() => setStudyLanguage(option.value)}
+              />
+              {option.label}
+            </label>
+          ))}
+        </div>
+        <p style={{ margin: '0 0 20px', textAlign: 'center', fontSize: 14, fontWeight: 600, lineHeight: 1.7, color: '#183D32' }}>
+          أجب على الاختبار، وتأكد أن الريلز تتولد بناءً على مستواك! 🚀
+        </p>
+        <button
+          type="button"
+          disabled={!studyLanguage}
+          onClick={() => {
+            if (!pendingQuiz || !studyLanguage) return;
+            navigate('/quiz', { state: { ...pendingQuiz, language: studyLanguage } });
+            setPendingQuiz(null);
+          }}
+          style={{
+            width: '100%',
+            border: 0,
+            borderRadius: 14,
+            padding: '13px 16px',
+            background: '#183D32',
+            color: '#F5F1E7',
+            fontSize: 14,
+            fontWeight: 700,
+            opacity: studyLanguage ? 1 : 0.5,
+            cursor: studyLanguage ? 'pointer' : 'not-allowed',
+          }}
+        >متابعة</button>
+      </section>
+    </div>}
     <BottomNav />
   </main>;
 }
