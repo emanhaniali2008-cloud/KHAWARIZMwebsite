@@ -17,7 +17,7 @@ type ReelScene = { scene: number; text_on_screen: string; narration: string; vis
 type QuizQuestion = { question: string; options: string[]; correctAnswer: string; explanation: string };
 type MapLesson = { id: string; title: string };
 type WhiteboardNote = { id: string; text: string; color: 'yellow' | 'green' | 'blue' | 'white'; editing: boolean };
-type LessonRouteState = { from?: string; subjectId?: string; lessonId?: string; lessonTitle?: string; quizScore?: number; initialAssessment?: boolean };
+type LessonRouteState = { from?: string; subjectId?: string; document_id?: string; selectedLanguage?: 'ar' | 'en'; lessonId?: string; lessonTitle?: string; quizScore?: number; initialAssessment?: boolean };
 const lessonGenerationPromises = new Map<string, Promise<MapLesson[]>>();
 const unreadablePdfTextError = 'تعذر قراءة النص العربي من الملف. يرجى التأكد من أن الملف نصي وليس صورة.';
 const getErrorMessage = (error: unknown) =>
@@ -210,6 +210,7 @@ function LibraryScreen() {
   const [pendingQuiz, setPendingQuiz] = useState<{
     from: string;
     subjectId: string;
+    document_id: string;
     lessonId: string;
     lessonTitle: string;
     initialAssessment: true;
@@ -358,6 +359,7 @@ function LibraryScreen() {
         setPendingQuiz({
           from: `/map/${insertedDocument.id}`,
           subjectId: insertedDocument.id,
+          document_id: insertedDocument.id,
           lessonId: makeLessonId(insertedDocument.id, 0),
           lessonTitle: file.name,
           initialAssessment: true,
@@ -524,8 +526,7 @@ function LibraryScreen() {
             navigate('/quiz', {
               state: {
                 ...pendingQuiz,
-                documentId: pendingQuiz.subjectId,
-                language: studyLanguage,
+                selectedLanguage: studyLanguage,
               },
             });
             setPendingQuiz(null);
@@ -566,6 +567,7 @@ function MapScreen() {
   const [attempt, setAttempt] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
+  const routeState = location.state as LessonRouteState | null;
   useEffect(() => {
     let active = true;
     const loadSubject = async () => {
@@ -729,6 +731,8 @@ function MapScreen() {
                   navigate('/reels', { state: {
                     from: location.pathname,
                     subjectId,
+                    document_id: subjectId,
+                    selectedLanguage: routeState?.selectedLanguage ?? 'ar',
                     lessonId: lesson.id,
                     lessonTitle: lesson.title,
                   } });
@@ -1111,7 +1115,7 @@ function QuizScreen() {
   useEffect(() => {
     let active = true;
     const generate = async () => {
-      const text = (await loadDocumentText(routeState?.subjectId)).trim();
+      const text = (await loadDocumentText(routeState?.document_id ?? routeState?.subjectId)).trim();
       if (!text) {
         window.alert('الرجاء رفع مادة أولاً');
         navigate(routeState?.from ?? '/', { replace: true });
@@ -1127,7 +1131,7 @@ function QuizScreen() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${data.session.access_token}`,
         },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, selectedLanguage: routeState?.selectedLanguage ?? 'ar' }),
       });
       const payload = await readApiJson(response) as { questions: QuizQuestion[]; error?: string };
       if (!response.ok) throw new Error(payload.error || 'تعذر إنشاء الاختبار.');
@@ -1153,7 +1157,7 @@ function QuizScreen() {
       }
     });
     return () => { active = false; };
-  }, [attempt, navigate, routeState?.subjectId, routeState?.from]);
+  }, [attempt, navigate, routeState?.document_id, routeState?.subjectId, routeState?.from, routeState?.selectedLanguage]);
 
   const submitQuiz = async () => {
     if (Object.keys(answers).length !== questions.length || !routeState?.lessonId) return;
@@ -1170,7 +1174,7 @@ function QuizScreen() {
       if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
       storeQuizScore(authData.user.id, routeState?.subjectId, finalScore);
       if (isInitialAssessment) {
-        navigate('/reels', {
+        navigate(routeState?.from ?? `/map/${routeState?.subjectId ?? ''}`, {
           state: { ...(routeState ?? {}), initialAssessment: false, quizScore: finalScore },
         });
         return;
