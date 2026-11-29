@@ -207,6 +207,7 @@ function LibraryScreen() {
   const [loadingDocuments, setLoadingDocuments] = useState(true);
   const [documentsError, setDocumentsError] = useState('');
   const [studyLanguage, setStudyLanguage] = useState<'ar' | 'en' | ''>('');
+  const [savingStudyLanguage, setSavingStudyLanguage] = useState(false);
   const [pendingQuiz, setPendingQuiz] = useState<{
     from: string;
     subjectId: string;
@@ -377,6 +378,35 @@ function LibraryScreen() {
     }
   };
 
+  const continueToQuiz = async () => {
+    if (!pendingQuiz || !studyLanguage) return;
+    if (!supabase) {
+      window.alert('إعدادات الاتصال غير مكتملة.');
+      return;
+    }
+    setSavingStudyLanguage(true);
+    try {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const { error: updateError } = await supabase
+        .from('documents')
+        .update({ study_language: studyLanguage })
+        .eq('id', pendingQuiz.subjectId)
+        .eq('user_id', authData.user.id)
+        .select('id')
+        .single();
+      if (updateError) throw updateError;
+      navigate('/quiz', { state: { ...pendingQuiz, selectedLanguage: studyLanguage } });
+      setPendingQuiz(null);
+    } catch (error) {
+      console.error('Study language save error:', error);
+      window.alert(`تعذر حفظ لغة الدراسة: ${getErrorMessage(error)}`);
+    } finally {
+      setSavingStudyLanguage(false);
+    }
+  };
+
   const deleteDocument = async (document: { id: string; title: string }) => {
     if (!window.confirm('هل أنت متأكد من حذف هذه المادة؟')) return;
     if (!supabase) {
@@ -520,17 +550,8 @@ function LibraryScreen() {
         </p>
         <button
           type="button"
-          disabled={!studyLanguage}
-          onClick={() => {
-            if (!pendingQuiz || !studyLanguage) return;
-            navigate('/quiz', {
-              state: {
-                ...pendingQuiz,
-                selectedLanguage: studyLanguage,
-              },
-            });
-            setPendingQuiz(null);
-          }}
+          disabled={!studyLanguage || savingStudyLanguage}
+          onClick={() => void continueToQuiz()}
           style={{
             width: '100%',
             border: 0,
@@ -540,10 +561,10 @@ function LibraryScreen() {
             color: '#F5F1E7',
             fontSize: 14,
             fontWeight: 700,
-            opacity: studyLanguage ? 1 : 0.5,
-            cursor: studyLanguage ? 'pointer' : 'not-allowed',
+            opacity: studyLanguage && !savingStudyLanguage ? 1 : 0.5,
+            cursor: studyLanguage && !savingStudyLanguage ? 'pointer' : 'not-allowed',
           }}
-        >متابعة</button>
+        >{savingStudyLanguage ? 'جارٍ الحفظ...' : 'متابعة'}</button>
       </section>
     </div>}
     <BottomNav />
@@ -828,7 +849,11 @@ function ReelsScreen() {
         data.session.user.id,
         routeState?.subjectId,
       );
-      const requestBody = JSON.stringify({ text, quiz_score: quizScore });
+      const requestBody = JSON.stringify({
+        text,
+        quiz_score: quizScore,
+        document_id: routeState?.document_id ?? routeState?.subjectId,
+      });
       let response: Response | undefined;
       for (let retry = 0; retry < 2; retry += 1) {
         const controller = new AbortController();
