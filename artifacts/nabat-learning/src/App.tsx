@@ -1043,11 +1043,11 @@ function ReelsScreen() {
       </section>;
       })}
       {checkpointLocked && checkpoint && <div className="modal-backdrop checkpoint-backdrop">
-        <section className="lesson-modal checkpoint-modal" role="dialog" aria-modal="true" aria-labelledby="checkpoint-title">
-          <div className="modal-symbol"><CircleHelp /></div>
-          <h2 id="checkpoint-title">{checkpoint.question}</h2>
-          <p>أجيبي بشكل صحيح لمتابعة المشاهدة.</p>
-          <div className="checkpoint-options">{checkpoint.options.map((option) => <button key={option} onClick={() => {
+        <section className="lesson-modal checkpoint-modal !bg-gradient-to-br !from-[#D6A84F] !to-[#789477]" role="dialog" aria-modal="true" aria-labelledby="checkpoint-title">
+          <div className="modal-symbol !bg-[#F5F0E6] !text-[#173F35]"><CircleHelp /></div>
+          <h2 id="checkpoint-title" className="!text-[#173F35]">{checkpoint.question}</h2>
+          <p className="!text-[#173F35]">أجيبي بشكل صحيح لمتابعة المشاهدة.</p>
+          <div className="checkpoint-options">{checkpoint.options.map((option) => <button className="!bg-[#F5F0E6] !text-[#173F35]" key={option} onClick={() => {
             if (option === checkpoint.correctAnswer) {
               setCheckpointPassed(true);
               setAnswerError(false);
