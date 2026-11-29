@@ -202,6 +202,7 @@ function LibraryScreen() {
   const fileInput = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [documents, setDocuments] = useState<{ id: string; title: string }[]>([]);
   const [loadingDocuments, setLoadingDocuments] = useState(true);
@@ -267,18 +268,16 @@ function LibraryScreen() {
     event.target.value = '';
     if (!file) return;
     setUploading(true);
-    if (file.size > 5 * 1024 * 1024) {
-      window.alert('الملف كبير جداً. الحد الأقصى 5 ميجابايت.');
-      setUploading(false);
-      return;
-    }
-    if (!supabase) {
-      window.alert('إعدادات تسجيل الدخول غير مكتملة.');
-      setUploading(false);
-      return;
-    }
-
+    setUploadError('');
     try {
+      if (file.size > 5 * 1024 * 1024) {
+        window.alert('الملف كبير جداً. الحد الأقصى 5 ميجابايت.');
+        return;
+      }
+      if (!supabase) {
+        window.alert('إعدادات تسجيل الدخول غير مكتملة.');
+        return;
+      }
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!authData.user) throw new Error('No signed-in user');
@@ -302,6 +301,8 @@ function LibraryScreen() {
       try {
         let response: Response | undefined;
         for (let retry = 0; retry < 2; retry += 1) {
+          const controller = new AbortController();
+          const timeout = window.setTimeout(() => controller.abort(), 90_000);
           try {
             response = await fetch('/api/extract-pdf', {
               method: 'POST',
@@ -310,12 +311,15 @@ function LibraryScreen() {
                 Authorization: `Bearer ${sessionData.session.access_token}`,
               },
               body: file,
+              signal: controller.signal,
             });
             break;
           } catch (requestError) {
             const retryable = requestError instanceof TypeError ||
               (requestError instanceof DOMException && requestError.name === 'AbortError');
             if (!retryable || retry === 1) throw requestError;
+          } finally {
+            window.clearTimeout(timeout);
           }
         }
         if (!response) throw new Error('تعذر الاتصال بالخادم. يرجى المحاولة مرة أخرى.');
@@ -372,7 +376,11 @@ function LibraryScreen() {
     } catch (error) {
       console.error('Upload Error:', error);
       const message = getErrorMessage(error);
-      window.alert(message === unreadablePdfTextError ? unreadablePdfTextError : `تعذر رفع المنهج: ${message}`);
+      setUploadError(
+        message === unreadablePdfTextError
+          ? unreadablePdfTextError
+          : 'تعذر رفع الملف. قد يكون الملف كبيراً جداً أو الخادم مشغولاً. يرجى المحاولة مرة أخرى.',
+      );
     } finally {
       setUploading(false);
     }
@@ -502,6 +510,7 @@ function LibraryScreen() {
           <span className="subject-card-copy"><strong>{uploading ? 'جارٍ رفع الملف...' : 'إضافة مادة جديدة'}</strong><small>أضف منهجاً إلى مكتبتك</small></span>
         </button>
       </section>
+      {uploadError && <p className="library-status error" role="alert">{uploadError}</p>}
       <p className="text-red-500 text-xs">ملاحظات: ملفات PDF نصية فقط (غير ممسوحة ضوئياً أو بخط اليد). الحجم الأقصى 5 ميجابايت. تجنب الملفات التي تحتوي على لغتين معاً.</p>
       <p className="text-xs text-gray-500 text-center mt-4">ملاحظة: هذه نسخة تجريبية. هناك خلل في الصوت حالياً، ولم نتمكن من توليد فيديو حقيقي، ولكن تمت محاكاة الريلز باستخدام الصور والنصوص.</p>
       <p className="text-xs text-gray-500 text-center mt-4">ملاحظة: إذا تعذّر إنشاء الاختبار، يرجى إعادة المحاولة. إذا استمرت المشكلة، فقد يكون السبب عدم توافق صيغة الملف أو نوعه. يُرجى التأكد من أن الملف يستوفي شروط رفع الملفات المذكورة أعلاه، أو تجربة رفع ملف آخر متوافق.</p>
