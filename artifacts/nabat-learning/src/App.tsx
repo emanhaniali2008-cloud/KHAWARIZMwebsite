@@ -264,16 +264,18 @@ function LibraryScreen() {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
+    setUploading(true);
     if (file.size > 5 * 1024 * 1024) {
       window.alert('الملف كبير جداً. الحد الأقصى 5 ميجابايت.');
+      setUploading(false);
       return;
     }
     if (!supabase) {
       window.alert('إعدادات تسجيل الدخول غير مكتملة.');
+      setUploading(false);
       return;
     }
 
-    setUploading(true);
     try {
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
@@ -519,7 +521,13 @@ function LibraryScreen() {
           disabled={!studyLanguage}
           onClick={() => {
             if (!pendingQuiz || !studyLanguage) return;
-            navigate('/quiz', { state: { ...pendingQuiz, language: studyLanguage } });
+            navigate('/quiz', {
+              state: {
+                ...pendingQuiz,
+                documentId: pendingQuiz.subjectId,
+                language: studyLanguage,
+              },
+            });
             setPendingQuiz(null);
           }}
           style={{
@@ -538,6 +546,12 @@ function LibraryScreen() {
       </section>
     </div>}
     <BottomNav />
+    {uploading && <div className="fixed inset-0 z-[200] grid place-items-center bg-black/45 p-5" role="status" aria-live="polite">
+      <div className="flex flex-col items-center gap-4 rounded-2xl bg-[#F5F1E7] px-7 py-6 text-center text-[#183D32] shadow-xl">
+        <span className="h-10 w-10 animate-spin rounded-full border-4 border-[#D6A84F] border-t-transparent" aria-hidden="true" />
+        <p className="m-0 text-sm font-semibold">جاري رفع الملف واستخراج النص... يرجى الانتظار.</p>
+      </div>
+    </div>}
   </main>;
 }
 
