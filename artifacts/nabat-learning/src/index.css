@@ -144,9 +144,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .map-label-4 { top:13%; left:10%; }
 .map-position-5 { top:0%; left:23%; }
 .map-label-5 { top:3%; left:43%; }
-.map-position-add { top:3%; left:14%; }
-.map-label-add { top:5%; left:37%; }
-.add-node { background: var(--ivory); color: var(--forest); border-style: dashed; border-color: var(--moss); }
 .island-leaf { position:absolute; width:125px; height:72px; border-radius:100% 0 100% 0; border:1px solid rgba(120,148,119,.22); transform:rotate(31deg); opacity:.65; }
 .leaf-one { right:-27px; top:24%; }
 .leaf-two { left:-38px; bottom:20%; transform:rotate(-35deg); }

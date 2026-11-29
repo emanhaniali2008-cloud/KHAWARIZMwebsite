@@ -296,14 +296,25 @@ function LibraryScreen() {
 
       let extractedText = '';
       try {
-        const response = await fetch('/api/extract-pdf', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/pdf',
-            Authorization: `Bearer ${sessionData.session.access_token}`,
-          },
-          body: file,
-        });
+        let response: Response | undefined;
+        for (let retry = 0; retry < 2; retry += 1) {
+          try {
+            response = await fetch('/api/extract-pdf', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/pdf',
+                Authorization: `Bearer ${sessionData.session.access_token}`,
+              },
+              body: file,
+            });
+            break;
+          } catch (requestError) {
+            const retryable = requestError instanceof TypeError ||
+              (requestError instanceof DOMException && requestError.name === 'AbortError');
+            if (!retryable || retry === 1) throw requestError;
+          }
+        }
+        if (!response) throw new Error('تعذر الاتصال بالخادم. يرجى المحاولة مرة أخرى.');
         const payload = await readApiJson(response) as { text?: string; error?: string };
         if (!response.ok) throw new Error(payload.error || 'تعذر استخراج النص من ملف PDF.');
         extractedText = payload.text?.trim() ?? '';
@@ -328,6 +339,10 @@ function LibraryScreen() {
           .select('id')
           .single();
         if (insertError) throw insertError;
+        setDocuments((current) => [
+          { id: insertedDocument.id, title: file.name },
+          ...current.filter((document) => document.id !== insertedDocument.id),
+        ]);
         try {
           void requestMapLessons(
             insertedDocument.id,
@@ -715,23 +730,6 @@ function MapScreen() {
               </div>
             </div>;
           })}
-          {!lessonsLoading && !lessonsError && <div className="add-lesson-node">
-            {(() => {
-              const top = lessons.length > 0 ? 12 : 50;
-              const left = lessons.length % 2 === 0 ? 18 : 62;
-              return <>
-                <button
-                  className="map-node map-position-add add-node"
-                  style={{ top: `${top}%`, left: `${left}%`, transform: 'translateY(-50%)' }}
-                  onClick={() => window.alert('قريباً: إضافة درس جديد')}
-                  aria-label="إضافة درس جديد"
-                ><Plus /></button>
-                <div className="node-label dynamic-node-label" style={labelPosition(top, left)}>
-                  <span>إضافة درس</span>
-                </div>
-              </>;
-            })()}
-          </div>}
         </div>
       </section>
     </div>
