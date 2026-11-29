@@ -270,6 +270,9 @@ function LibraryScreen() {
     setUploading(true);
     setUploadError('');
     try {
+      await fetch('/api/ping').catch((error) => {
+        console.warn('API wake-up ping failed:', error);
+      });
       if (file.size > 5 * 1024 * 1024) {
         window.alert('الملف كبير جداً. الحد الأقصى 5 ميجابايت.');
         return;
@@ -302,7 +305,7 @@ function LibraryScreen() {
         let response: Response | undefined;
         for (let retry = 0; retry < 2; retry += 1) {
           const controller = new AbortController();
-          const timeout = window.setTimeout(() => controller.abort(), 90_000);
+          const timeout = window.setTimeout(() => controller.abort(), 120_000);
           try {
             response = await fetch('/api/extract-pdf', {
               method: 'POST',
@@ -571,7 +574,7 @@ function LibraryScreen() {
     {uploading && <div className="fixed inset-0 z-[200] grid place-items-center bg-black/45 p-5" role="status" aria-live="polite">
       <div className="flex flex-col items-center gap-4 rounded-2xl bg-[#F5F1E7] px-7 py-6 text-center text-[#183D32] shadow-xl">
         <span className="h-10 w-10 animate-spin rounded-full border-4 border-[#D6A84F] border-t-transparent" aria-hidden="true" />
-        <p className="m-0 text-sm font-semibold">جاري رفع الملف واستخراج النص... يرجى الانتظار.</p>
+        <p className="m-0 text-sm font-semibold">جاري رفع الملف وتحليل المحتوى... يرجى الانتظار (قد يستغرق دقيقة)</p>
       </div>
     </div>}
   </main>;
