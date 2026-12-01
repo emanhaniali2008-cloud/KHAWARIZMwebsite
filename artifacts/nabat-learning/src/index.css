@@ -264,8 +264,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .whiteboard-note-edit { background:#e8eadc; color:var(--forest); }
 .whiteboard-note-delete { background:#fae9e6; color:#a33b32; }
 .hidden-file-input { display: none; }
-.auth-screen { position:relative; display:grid; place-items:center; width:100vw; height:100vh; height:100dvh; overflow:hidden; background:#F5F0E6; color:#173F35; }
+.auth-screen { position:relative; display:grid; place-items:center; width:100vw; height:100vh; height:100dvh; margin:0; padding:0; overflow:hidden; background:#F5F0E6; color:#173F35; }
 .auth-screen > .auth-card { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); padding:16px 20px; border:1px solid rgba(214,168,79,.5); border-radius:18px; background:rgba(245,240,230,.92); color:#173F35; }
+.auth-fullscreen-background { position:absolute; z-index:0; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; filter:blur(18px); opacity:.35; transform:scale(1.06); }
 .auth-artboard { position:relative; width:min(100vw,66.7dvh); aspect-ratio:683/1024; overflow:visible; transform:scale(.95); transform-origin:center; background-position:center; background-repeat:no-repeat; }
 .auth-background-image { position:absolute; z-index:0; inset:0; width:100%; height:100%; object-fit:contain; object-position:center; }
 .auth-overlay-form { position:absolute; z-index:50; inset:0; width:100%; height:100%; }
@@ -282,6 +283,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .auth-overlay-submit:disabled { cursor:wait; }
 .auth-overlay-submit:focus-visible,.auth-overlay-gender:focus-visible { outline:3px solid #D6A84F; outline-offset:2px; }
 .auth-overlay-feedback { position:absolute; z-index:52; top:65%; left:59%; width:38%; margin:0; color:#173F35; text-align:center; font-size:clamp(10px,1.4vw,14px); font-weight:700; }
+.auth-mode-toggle { position:absolute; z-index:60; bottom:max(16px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); min-height:40px; padding:9px 18px; border:1px solid rgba(214,168,79,.75); border-radius:999px; background:rgba(23,63,53,.96); color:#F5F0E6; font-size:13px; font-weight:700; white-space:nowrap; box-shadow:0 6px 20px rgba(23,63,53,.22); cursor:pointer; }
 .auth-error, .auth-message { margin: 4px 0; font-size: 11px; }
 .auth-error { color: #9c433f; }
 .auth-message { color: #173F35; }

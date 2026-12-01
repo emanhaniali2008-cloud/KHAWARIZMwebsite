@@ -2036,14 +2036,22 @@ function AuthScreen() {
         if (authError) throw authError;
         if (!data.session) setMessage('تحقق من بريدك الإلكتروني لإكمال التسجيل.');
       }
-    } catch {
-      setError(mode === 'login' ? 'تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.' : 'تعذر إنشاء الحساب. تحقق من البيانات وحاول مجدداً.');
+    } catch (authError) {
+      const detail = authError instanceof Error ? authError.message.toLowerCase() : String(authError).toLowerCase();
+      const existingAccount = mode === 'signup' && /(already registered|already exists|user exists|email.*already)/.test(detail);
+      if (existingAccount) {
+        setMode('login');
+        setError('هذا الحساب موجود بالفعل. يرجى تسجيل الدخول.');
+      } else {
+        setError(mode === 'login' ? 'تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.' : 'تعذر إنشاء الحساب. تحقق من البيانات وحاول مجدداً.');
+      }
     } finally {
       setBusy(false);
     }
   };
 
-  return <main className="auth-screen h-screen w-screen overflow-hidden relative bg-[#F5F0E6]" dir="ltr">
+  return <main className="auth-screen h-screen w-screen h-[100dvh] overflow-hidden relative m-0 p-0 bg-[#F5F0E6]" dir="ltr">
+    <img className="auth-fullscreen-background" src={loginBackground} alt="" aria-hidden="true" />
     <div className="auth-artboard relative">
       <img
         className="auth-background-image w-full h-full object-contain bg-center bg-no-repeat"
@@ -2099,6 +2107,18 @@ function AuthScreen() {
         {message && <p className="auth-overlay-feedback auth-message" role="status">{message}</p>}
       </form>
     </div>
+    <button
+      type="button"
+      className="auth-mode-toggle"
+      dir="rtl"
+      onClick={() => {
+        setMode((current) => current === 'signup' ? 'login' : 'signup');
+        setError('');
+        setMessage('');
+      }}
+    >
+      {mode === 'signup' ? 'لديك حساب؟ تسجيل الدخول' : 'ليس لديك حساب؟ إنشاء حساب'}
+    </button>
   </main>;
 }
 
