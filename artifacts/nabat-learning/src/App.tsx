@@ -15,7 +15,13 @@ type ChatSession = { session_id: string; title: string; created_at: string };
 type ReelCheckpoint = { question: string; options: string[]; correctAnswer: string };
 type ReelScene = { scene: number; text_on_screen: string; narration: string; mind_map_keywords: string[]; checkpoint: ReelCheckpoint | null };
 type QuizQuestion = { question: string; options: string[]; correctAnswer: string; explanation: string };
-type MapLesson = { id: string; title: string };
+type MapLesson = {
+  id: string;
+  title: string;
+  documentId?: string;
+  lessonIndex?: number;
+  studyLanguage?: 'ar' | 'en';
+};
 type WhiteboardNote = { id: string; text: string; color: 'yellow' | 'green' | 'blue' | 'white'; editing: boolean };
 type LessonRouteState = { from?: string; subjectId?: string; document_id?: string; lessonIndex?: number; selectedLanguage?: 'ar' | 'en'; lessonId?: string; lessonTitle?: string; quizScore?: number; initialAssessment?: boolean };
 const lessonGenerationPromises = new Map<string, Promise<MapLesson[]>>();
@@ -202,6 +208,7 @@ function LibraryScreen() {
   const fileInput = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const [uploading, setUploading] = useState(false);
+  const [uploadTargetSubjectId, setUploadTargetSubjectId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [documents, setDocuments] = useState<{ id: string; title: string }[]>([]);
@@ -228,8 +235,9 @@ function LibraryScreen() {
       if (!authData.user) return;
       const { data, error } = await supabase
         .from('documents')
-        .select('id,title')
+        .select('id,title,subject_id')
         .eq('user_id', authData.user.id)
+        .is('subject_id', null)
         .order('created_at', { ascending: false });
       if (error) throw error;
       if (active) setDocuments(data ?? []);
@@ -246,7 +254,8 @@ function LibraryScreen() {
     return () => { active = false; };
   }, []);
 
-  const openPdfPicker = async () => {
+  const openPdfPicker = async (targetSubjectId?: string) => {
+    setUploadTargetSubjectId(targetSubjectId ?? null);
     if (!supabase) {
       window.alert('إعدادات تسجيل الدخول غير مكتملة.');
       return;
@@ -266,6 +275,7 @@ function LibraryScreen() {
 
   const uploadPdf = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    const targetSubjectId = uploadTargetSubjectId;
     event.target.value = '';
     if (!file) return;
     setUploading(true);
@@ -344,6 +354,7 @@ function LibraryScreen() {
           .insert({
             id: crypto.randomUUID(),
             user_id: userId,
+            subject_id: targetSubjectId,
             title: file.name,
             extracted_text: extractedText,
             created_at: new Date().toISOString(),
@@ -351,13 +362,15 @@ function LibraryScreen() {
           .select('id')
           .single();
         if (insertError) throw insertError;
-        setDocuments((current) => [
-          { id: insertedDocument.id, title: file.name },
-          ...current.filter((document) => document.id !== insertedDocument.id),
-        ]);
+        if (!targetSubjectId) {
+          setDocuments((current) => [
+            { id: insertedDocument.id, title: file.name },
+            ...current.filter((document) => document.id !== insertedDocument.id),
+          ]);
+        }
         setStudyLanguage('');
         setPendingQuiz({
-          from: `/map/${insertedDocument.id}`,
+          from: `/map/${targetSubjectId ?? insertedDocument.id}`,
           subjectId: insertedDocument.id,
           document_id: insertedDocument.id,
           lessonIndex: 0,
@@ -365,6 +378,7 @@ function LibraryScreen() {
           lessonTitle: file.name,
           initialAssessment: true,
         });
+        setUploadTargetSubjectId(null);
       } catch (error) {
         console.error('Supabase insert error:', error);
         throw new Error(`فشل حفظ المنهج: ${getErrorMessage(error)}`);
@@ -488,6 +502,9 @@ function LibraryScreen() {
               <ChevronLeft size={18} className="subject-arrow" />
             </Link>
             <div className="subject-actions">
+              <button className="subject-edit subject-add-source" type="button" aria-label={`إضافة ملف إلى ${document.title}`} disabled={uploading} onClick={() => void openPdfPicker(document.id)}>
+                <Plus size={14} />
+              </button>
               <button className="subject-edit" type="button" aria-label="تعديل اسم المادة" onClick={() => void renameDocument(document)}>
                 <Pencil size={14} />
               </button>
@@ -501,7 +518,7 @@ function LibraryScreen() {
             </div>
           </div>
         ))}
-        <button className="subject-card add-subject-card" onClick={openPdfPicker} disabled={uploading}>
+        <button className="subject-card add-subject-card" onClick={() => void openPdfPicker()} disabled={uploading}>
           <span className="subject-icon"><Plus size={22} /></span>
           <span className="subject-card-copy"><strong>{uploading ? 'جارٍ رفع الملف...' : 'إضافة مادة جديدة'}</strong><small>أضف منهجاً إلى مكتبتك</small></span>
         </button>
@@ -585,7 +602,6 @@ function LibraryScreen() {
 function MapScreen() {
   const { subjectId } = useParams();
   const [subjectTitle, setSubjectTitle] = useState('');
-  const [lessonText, setLessonText] = useState('');
   const [lessons, setLessons] = useState<MapLesson[]>([]);
   const [lessonsLoading, setLessonsLoading] = useState(true);
   const [lessonsError, setLessonsError] = useState('');
@@ -599,6 +615,8 @@ function MapScreen() {
     const loadSubject = async () => {
       setLessonsLoading(true);
       setLessonsError('');
+      setLessons([]);
+      setCompletedLessons([]);
       if (!supabase || !subjectId) {
         setLessonsLoading(false);
         return;
@@ -609,13 +627,19 @@ function MapScreen() {
         setLessonsLoading(false);
         return;
       }
-      const [subjectResult, progressResult] = await Promise.all([
+      const [subjectResult, childDocumentsResult, progressResult] = await Promise.all([
         supabase
           .from('documents')
-          .select('title,extracted_text')
+          .select('id,title,extracted_text,study_language')
           .eq('id', subjectId)
           .eq('user_id', authData.user.id)
           .maybeSingle(),
+        supabase
+          .from('documents')
+          .select('id,title,extracted_text,study_language')
+          .eq('subject_id', subjectId)
+          .eq('user_id', authData.user.id)
+          .order('created_at', { ascending: true }),
         supabase
           .from('user_progress')
           .select('lesson_id')
@@ -623,29 +647,44 @@ function MapScreen() {
           .eq('status', 'completed'),
       ]);
       if (subjectResult.error) throw subjectResult.error;
+      if (childDocumentsResult.error) throw childDocumentsResult.error;
       const text = subjectResult.data?.extracted_text ?? '';
+      const sourceDocuments = [
+        ...(subjectResult.data ? [subjectResult.data] : []),
+        ...(childDocumentsResult.data ?? []),
+      ];
       if (active) {
         setSubjectTitle(subjectResult.data?.title ?? '');
-        setLessonText(text);
       }
       if (progressResult.error) {
         console.error(progressResult.error);
       } else if (active) {
         setCompletedLessons((progressResult.data ?? []).map((row) => row.lesson_id));
       }
-      const cachedLessons = readCachedLessons(subjectId);
-      if (cachedLessons) {
-        if (active) setLessons(cachedLessons);
-      } else if (text.trim()) {
+      if (sourceDocuments.some((document) => document.extracted_text?.trim())) {
         const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
         if (sessionError) throw sessionError;
         if (!sessionData.session) throw new Error('يرجى تسجيل الدخول مجدداً.');
-        const generatedLessons = await requestMapLessons(
-          subjectId,
-          text,
-          sessionData.session.access_token,
-        );
-        if (active) setLessons(generatedLessons);
+        const lessonsBySource = await Promise.all(sourceDocuments.map(async (document) => {
+          let sourceLessons = readCachedLessons(document.id);
+          if (!sourceLessons && document.extracted_text?.trim()) {
+            sourceLessons = await requestMapLessons(
+              document.id,
+              document.extracted_text,
+              sessionData.session.access_token,
+            );
+          }
+          const studyLanguage = document.study_language === 'ar' || document.study_language === 'en'
+            ? document.study_language
+            : undefined;
+          return (sourceLessons ?? []).map((lesson, lessonIndex) => ({
+            ...lesson,
+            documentId: document.id,
+            lessonIndex,
+            studyLanguage,
+          }));
+        }));
+        if (active) setLessons(lessonsBySource.flat());
       }
       if (active) setLessonsLoading(false);
     };
@@ -660,11 +699,23 @@ function MapScreen() {
     return () => { active = false; };
   }, [subjectId, attempt]);
 
-  const saveLessons = (next: MapLesson[]) => {
+  const saveLessons = (next: MapLesson[], sourceToKeepEmpty?: string) => {
     setLessons(next);
     if (!subjectId) return;
     try {
-      localStorage.setItem(`learning-lessons:${subjectId}`, JSON.stringify(next));
+      const grouped = new Map<string, { id: string; title: string }[]>();
+      for (const lesson of next) {
+        const sourceId = lesson.documentId ?? subjectId;
+        const sourceLessons = grouped.get(sourceId) ?? [];
+        sourceLessons.push({ id: lesson.id, title: lesson.title });
+        grouped.set(sourceId, sourceLessons);
+      }
+      const sourceIds = new Set<string>(grouped.keys());
+      sourceIds.add(subjectId);
+      if (sourceToKeepEmpty) sourceIds.add(sourceToKeepEmpty);
+      for (const sourceId of sourceIds) {
+        localStorage.setItem(`learning-lessons:${sourceId}`, JSON.stringify(grouped.get(sourceId) ?? []));
+      }
     } catch (error) {
       console.error('Lesson cache save error:', error);
     }
@@ -684,7 +735,8 @@ function MapScreen() {
     }
     const previousLessons = lessons;
     const previousCompleted = completedLessons;
-    saveLessons(lessons.filter((item) => item.id !== lesson.id));
+    const sourceId = lesson.documentId ?? subjectId;
+    saveLessons(lessons.filter((item) => item.id !== lesson.id), sourceId);
     setCompletedLessons((current) => current.filter((id) => id !== lesson.id));
     try {
       const { data: authData, error: authError } = await supabase.auth.getUser();
@@ -698,13 +750,17 @@ function MapScreen() {
       if (error) throw error;
     } catch (error) {
       console.error('Lesson delete error:', error);
-      saveLessons(previousLessons);
+      saveLessons(previousLessons, sourceId);
       setCompletedLessons(previousCompleted);
       window.alert(`تعذر حذف الدرس: ${getErrorMessage(error)}`);
     }
   };
 
   const cardHeight = Math.max(476, 220 + lessons.length * 96);
+  const completedLessonCount = lessons.filter((lesson) => completedLessons.includes(lesson.id)).length;
+  const progressPercentage = lessons.length
+    ? Math.round((completedLessonCount / lessons.length) * 100)
+    : 0;
   const lessonTop = (index: number) => lessons.length > 0
     ? 88 - index * (76 / lessons.length)
     : 50;
@@ -725,7 +781,9 @@ function MapScreen() {
       <section className="journey-card" style={{ minHeight: `${cardHeight}px` }} aria-label={`مسار مادة ${subjectTitle || 'المادة'}`}>
         <div className="journey-head">
           <div><strong>رحلتي التعليمية</strong><span>المسار الأول · {subjectTitle || 'المادة'}</span></div>
-          <div className="progress-ring" aria-label="٣٧ بالمئة مكتمل"><b>٣٧٪</b></div>
+          <div className="progress-ring" aria-label={`${progressPercentage}٪ مكتمل`}>
+            <b>{new Intl.NumberFormat('ar').format(progressPercentage)}٪</b>
+          </div>
         </div>
         <div className="map-landscape">
           <i className="island-leaf leaf-one" /><i className="island-leaf leaf-two" />
@@ -750,16 +808,12 @@ function MapScreen() {
                 disabled={locked}
                 onClick={() => {
                   if (locked) return;
-                  if (!lessonText.trim()) {
-                    window.alert('الرجاء رفع مادة أولاً');
-                    return;
-                  }
                   navigate('/reels', { state: {
                     from: location.pathname,
-                    subjectId,
-                    document_id: subjectId,
-                    lessonIndex: index,
-                    selectedLanguage: routeState?.selectedLanguage ?? 'ar',
+                    subjectId: lesson.documentId ?? subjectId,
+                    document_id: lesson.documentId ?? subjectId,
+                    lessonIndex: lesson.lessonIndex ?? index,
+                    selectedLanguage: lesson.studyLanguage ?? routeState?.selectedLanguage ?? 'ar',
                     lessonId: lesson.id,
                     lessonTitle: lesson.title,
                   } });
