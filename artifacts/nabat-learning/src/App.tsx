@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library,
+  ArrowRight, Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library, Mars,
   MessageSquare, MoreHorizontal, Pencil, Plus, Send, Sparkles, User,
-  Lock, Trash2, Volume2, X, type LucideIcon,
+  Lock, Trash2, Venus, Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
 import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg';
+import loginBackground from '../../../attached_assets/0_file_0000000005c48211af24b7fffbd27438_1796145686413.png';
 import supabase from '@/lib/supabase.js';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
@@ -2009,9 +2010,10 @@ function ProfileScreen() {
 }
 
 function AuthScreen() {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [mode, setMode] = useState<'login' | 'signup'>('signup');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [gender, setGender] = useState<'male' | 'female'>('male');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -2041,25 +2043,44 @@ function AuthScreen() {
     }
   };
 
-  return <main className="auth-screen" dir="rtl">
+  return <main className="auth-screen" dir="ltr" style={{
+    backgroundImage: `linear-gradient(rgba(23,63,53,.12),rgba(23,63,53,.18)),url("${loginBackground}")`,
+  }}>
     <section className="auth-card">
-      <div className="brand">
-        <img src={logo} alt="شعار خوارزم" className="brand-mark" />
-        <div><div className="brand-name">خوارزم</div><div className="brand-sub">نتعلّم وننمو</div></div>
-      </div>
-      <h1>{mode === 'login' ? 'مرحباً بعودتك' : 'إنشاء حساب جديد'}</h1>
-      <p className="welcome-copy">سجّل الدخول لمتابعة مكتبتك التعليمية.</p>
+      <h1>{mode === 'signup' ? 'Create Your Account' : 'Welcome Back'}</h1>
+      <p className="auth-subtitle">
+        {mode === 'signup'
+          ? 'Join KHWARIZM and start learning smarter'
+          : 'Sign in to KHWARIZM and continue learning'}
+      </p>
       <form className="auth-form" onSubmit={submit}>
-        <label htmlFor="auth-email">البريد الإلكتروني</label>
-        <input id="auth-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
-        <label htmlFor="auth-password">كلمة المرور</label>
-        <input id="auth-password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} />
+        <label htmlFor="auth-email">Username</label>
+        <div className="auth-input-wrap">
+          <User aria-hidden="true" />
+          <input id="auth-email" type="email" autoComplete="email" placeholder="you@example.com" required value={email} onChange={(event) => setEmail(event.target.value)} />
+        </div>
+        <label htmlFor="auth-password">Password</label>
+        <div className="auth-input-wrap">
+          <Lock aria-hidden="true" />
+          <input id="auth-password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="••••••••" minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} />
+        </div>
+        {mode === 'signup' && <div className="auth-gender-toggle" role="group" aria-label="Gender">
+          <button type="button" className={gender === 'male' ? 'active' : ''} aria-pressed={gender === 'male'} onClick={() => setGender('male')}>
+            <Mars aria-hidden="true" size={18} />Male
+          </button>
+          <button type="button" className={gender === 'female' ? 'active' : ''} aria-pressed={gender === 'female'} onClick={() => setGender('female')}>
+            <Venus aria-hidden="true" size={18} />Female
+          </button>
+        </div>}
         {error && <p className="auth-error" role="alert">{error}</p>}
         {message && <p className="auth-message" role="status">{message}</p>}
-        <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'جارٍ المعالجة...' : mode === 'login' ? 'تسجيل الدخول' : 'إنشاء الحساب'}</button>
+        <button className="auth-submit" type="submit" disabled={busy}>
+          <span>{busy ? 'Please wait…' : mode === 'login' ? 'Log In' : 'Sign Up'}</span>
+          <ArrowRight aria-hidden="true" />
+        </button>
       </form>
       <button className="auth-toggle" type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); setMessage(''); }}>
-        {mode === 'login' ? 'ليس لديك حساب؟ إنشاء حساب' : 'لديك حساب؟ تسجيل الدخول'}
+        {mode === 'login' ? 'Need an account? Sign Up' : 'Already have an account? Log In'}
       </button>
     </section>
   </main>;

@@ -264,18 +264,32 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .whiteboard-note-edit { background:#e8eadc; color:var(--forest); }
 .whiteboard-note-delete { background:#fae9e6; color:#a33b32; }
 .hidden-file-input { display: none; }
-.auth-screen { min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: var(--ivory); color: var(--forest); }
-.auth-card { width: min(100%, 420px); padding: 26px; border: 1px solid #e8dfd0; border-radius: 25px; background: #fffdf7; box-shadow: 0 10px 28px rgba(50,67,46,.08); }
-.auth-card h1 { margin: 26px 0 0; font-size: 24px; }
+.auth-screen { min-height: 100dvh; display: flex; justify-content: center; align-items: center; padding: 24px; background-size: cover; background-position: center; color: #173F35; }
+.auth-card { width: min(100%, 440px); padding: 32px; border: 1px solid rgba(214,168,79,.5); border-radius: 30px; background: rgba(245,240,230,.9); color: #173F35; box-shadow: 0 18px 48px rgba(23,63,53,.2); backdrop-filter: blur(12px); }
+.auth-card h1 { margin: 0; color: #173F35; font-size: 30px; line-height: 1.2; font-weight: 800; }
+.auth-subtitle { margin: 9px 0 0; color: #69736b; font-size: 14px; }
 .auth-form { display: grid; gap: 10px; margin-top: 22px; }
-.auth-form label { font-size: 12px; font-weight: 700; }
-.auth-form input { min-width: 0; padding: 12px 14px; border: 1px solid #e6ddce; border-radius: 14px; background: #fffdf8; color: var(--forest); }
-.auth-submit { margin-top: 8px; padding: 12px 16px; border: 0; border-radius: 15px; background: var(--forest); color: var(--ivory); font-size: 13px; font-weight: 700; }
+.auth-form label { color: #173F35; font-size: 12px; font-weight: 700; }
+.auth-input-wrap { display: flex; align-items: center; gap: 11px; min-height: 54px; padding: 0 16px; border: 1px solid rgba(214,168,79,.5); border-radius: 999px; background: #F5F0E6; color: #173F35; }
+.auth-input-wrap:focus-within { border-color: #D6A84F; box-shadow: 0 0 0 3px rgba(214,168,79,.16); }
+.auth-input-wrap svg { flex: 0 0 auto; width: 19px; height: 19px; }
+.auth-input-wrap input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: #173F35; font-size: 14px; }
+.auth-input-wrap input::placeholder { color: #86877e; }
+.auth-gender-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.auth-gender-toggle button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border: 1px solid rgba(23,63,53,.15); border-radius: 999px; background: #fff; color: #173F35; font-size: 13px; font-weight: 700; }
+.auth-gender-toggle button.active { border-color: #173F35; background: #173F35; color: #fff; }
+.auth-submit { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin-top: 8px; padding: 14px 20px; border: 1px solid #D6A84F; border-radius: 999px; background: #173F35; color: #D6A84F; font-size: 15px; font-weight: 800; }
+.auth-submit svg { width: 20px; height: 20px; }
 .auth-submit:disabled { opacity: .65; cursor: wait; }
-.auth-toggle { width: 100%; margin-top: 16px; padding: 8px; border: 0; background: transparent; color: var(--moss); font-size: 12px; font-weight: 700; }
+.auth-toggle { width: 100%; margin-top: 16px; padding: 8px; border: 0; background: transparent; color: #173F35; font-size: 12px; font-weight: 700; }
 .auth-error, .auth-message { margin: 4px 0; font-size: 11px; }
 .auth-error { color: #9c433f; }
-.auth-message { color: var(--moss); }
+.auth-message { color: #173F35; }
+@media (max-width: 600px) {
+  .auth-screen { align-items: flex-end; padding: 16px; background-position: 42% center; }
+  .auth-card { width: min(100%, 430px); padding: 24px 20px; border-radius: 26px; }
+  .auth-card h1 { font-size: 27px; }
+}
 
 .profile-hero { margin:6px 20px 16px; padding:20px; border-radius:25px; background:var(--forest); color:var(--ivory); position:relative; overflow:hidden; }
 .profile-hero:after { content:''; position:absolute; width:200px; height:200px; border:1px solid rgba(216,197,165,.19); border-radius:50%; left:-64px; top:-88px; box-shadow:0 0 0 18px rgba(216,197,165,.04),0 0 0 38px rgba(216,197,165,.035); }
