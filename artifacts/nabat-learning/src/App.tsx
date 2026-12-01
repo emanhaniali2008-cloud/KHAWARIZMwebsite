@@ -1896,7 +1896,17 @@ function ProfileScreen() {
   const navigate = useNavigate();
   const [profileName, setProfileName] = useState('');
   const [profileStats, setProfileStats] = useState({ lessonsCompleted: 0, points: 0, streak: 0 });
+  const [weeklyActivity, setWeeklyActivity] = useState([
+    ['ح', 0], ['ن', 1], ['ث', 2], ['ر', 3], ['خ', 4], ['ج', 5], ['س', 6],
+  ].map(([day, weekday]) => ({ day: String(day), weekday: Number(weekday), count: 0, height: 5 })));
+  const [weeklySummary, setWeeklySummary] = useState<{
+    hours: number;
+    minutes: number;
+    changePercent: number | null;
+    totalActivities: number;
+  }>({ hours: 0, minutes: 0, changePercent: 0, totalActivities: 0 });
   const [signingOut, setSigningOut] = useState(false);
+  const currentWeekday = new Date().getDay();
 
   useEffect(() => {
     let active = true;
@@ -1917,24 +1927,61 @@ function ProfileScreen() {
       const completedRows = (rows ?? []).filter((row) => row.status === 'completed');
       const lessonsCompleted = completedRows.length;
       const points = lessonsCompleted * 100;
-      const activityDates = new Set(completedRows.flatMap((row) =>
-        typeof row.created_at === 'string' ? [row.created_at.slice(0, 10)] : []
-      ));
-      const cursor = new Date();
-      cursor.setUTCHours(0, 0, 0, 0);
-      let dateKey = cursor.toISOString().slice(0, 10);
-      if (!activityDates.has(dateKey)) {
-        cursor.setUTCDate(cursor.getUTCDate() - 1);
-        dateKey = cursor.toISOString().slice(0, 10);
-      }
+      const activities = (rows ?? []).flatMap((row) => {
+        if (typeof row.created_at !== 'string') return [];
+        const date = new Date(row.created_at);
+        return Number.isNaN(date.getTime()) ? [] : [{ date }];
+      });
+      const dateKey = (date: Date) =>
+        `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+      const activityDates = new Set(activities.map(({ date }) => dateKey(date)));
+      const streakCursor = new Date();
+      streakCursor.setHours(0, 0, 0, 0);
       let streak = 0;
-      while (activityDates.has(dateKey)) {
+      while (activityDates.has(dateKey(streakCursor))) {
         streak += 1;
-        cursor.setUTCDate(cursor.getUTCDate() - 1);
-        dateKey = cursor.toISOString().slice(0, 10);
+        streakCursor.setDate(streakCursor.getDate() - 1);
       }
+      const now = new Date();
+      const thisWeekCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      const lastWeekCutoff = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
+      const dayCounts = Array(7).fill(0) as number[];
+      let thisWeekTotal = 0;
+      let lastWeekTotal = 0;
+      activities.forEach(({ date }) => {
+        if (date >= thisWeekCutoff && date <= now) {
+          thisWeekTotal += 1;
+          dayCounts[date.getDay()] += 1;
+        } else if (date >= lastWeekCutoff && date < thisWeekCutoff) {
+          lastWeekTotal += 1;
+        }
+      });
+      const maxDailyActivity = Math.max(...dayCounts);
+      const nextWeeklyActivity = [
+        ['ح', 0], ['ن', 1], ['ث', 2], ['ر', 3], ['خ', 4], ['ج', 5], ['س', 6],
+      ].map(([day, weekday]) => {
+        const dayIndex = Number(weekday);
+        const count = dayCounts[dayIndex];
+        return {
+          day: String(day),
+          weekday: dayIndex,
+          count,
+          height: maxDailyActivity === 0 ? 5 : Math.max(5, Math.round((count / maxDailyActivity) * 100)),
+        };
+      });
+      const changePercent = lastWeekTotal === 0
+        ? (thisWeekTotal === 0 ? 0 : null)
+        : Math.round(((thisWeekTotal - lastWeekTotal) / lastWeekTotal) * 100);
+      const estimatedMinutes = thisWeekTotal * 15;
       if (active) {
         setProfileStats({ lessonsCompleted, points, streak });
+        setWeeklyActivity(nextWeeklyActivity);
+        setWeeklySummary({
+          hours: Math.floor(estimatedMinutes / 60),
+          minutes: estimatedMinutes % 60,
+          changePercent,
+          totalActivities: thisWeekTotal,
+        });
       }
     };
     loadProfile().catch((error) => console.error(error));
@@ -1964,6 +2011,8 @@ function ProfileScreen() {
       if (error) throw error;
       setProfileName('');
       setProfileStats({ lessonsCompleted: 0, points: 0, streak: 0 });
+      setWeeklyActivity((current) => current.map((day) => ({ ...day, count: 0, height: 5 })));
+      setWeeklySummary({ hours: 0, minutes: 0, changePercent: 0, totalActivities: 0 });
       navigate('/', { replace: true });
     } catch (error) {
       console.error('Profile sign-out error:', error);
@@ -1987,9 +2036,16 @@ function ProfileScreen() {
     </section>
     <div className="section-head"><h2>نشاط هذا الأسبوع</h2><span>آخر ٧ أيام</span></div>
     <section className="weekly-card" aria-label="نشاط التعلم خلال الأسبوع">
-      <div className="weekly-top"><strong>تعلّمتِ ٣ ساعات و٢٠ دقيقة</strong><span>+١٨٪ من الأسبوع الماضي</span></div>
+      <div className="weekly-top">
+        <strong>{weeklySummary.totalActivities === 0
+          ? 'تعلّمتِ 0 ساعات'
+          : `تعلّمتِ ${weeklySummary.hours.toLocaleString('ar')} ساعات و ${weeklySummary.minutes.toLocaleString('ar')} دقيقة`}</strong>
+        <span>{weeklySummary.changePercent === null
+          ? 'نشاط جديد هذا الأسبوع'
+          : `${weeklySummary.changePercent > 0 ? '+' : ''}${weeklySummary.changePercent.toLocaleString('ar')}٪ من الأسبوع الماضي`}</span>
+      </div>
       <div className="week-bars">
-        {[['س', .44], ['ح', .75], ['ن', .53], ['ث', .9], ['ر', .38], ['خ', .65], ['ج', .23]].map(([day, height], index) => <div key={index} className={`week-day ${index === 5 ? 'today' : ''}`}><div className="bar-track"><div className="bar-fill" style={{ height: `${Number(height) * 100}%` }} /></div><span>{day}</span></div>)}
+        {weeklyActivity.map(({ day, weekday, height }) => <div key={weekday} className={`week-day ${weekday === currentWeekday ? 'today' : ''}`}><div className="bar-track"><div className="bar-fill" style={{ height: `${height}%` }} /></div><span>{day}</span></div>)}
       </div>
     </section>
     <div className="section-head"><h2>رحلة تقدّمي</h2><span>عرض المسار</span></div>
