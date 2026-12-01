@@ -1167,6 +1167,7 @@ function QuizScreen() {
           text,
           selectedLanguage: routeState?.selectedLanguage ?? 'ar',
           lessonIndex: routeState?.lessonIndex ?? 0,
+          document_id: routeState?.document_id ?? routeState?.subjectId,
         }),
       });
       const payload = await readApiJson(response) as { questions: QuizQuestion[]; error?: string };
