@@ -2043,12 +2043,14 @@ function AuthScreen() {
     }
   };
 
-  return <main
-    className="auth-screen h-screen w-screen overflow-hidden relative bg-cover bg-center bg-no-repeat"
-    dir="ltr"
-    style={{ backgroundImage: `url("${loginBackground}")` }}
-  >
-    <div className="auth-artboard relative w-full h-full">
+  return <main className="auth-screen h-screen w-screen overflow-hidden relative bg-[#F5F0E6]" dir="ltr">
+    <div className="auth-artboard relative">
+      <img
+        className="auth-background-image w-full h-full object-contain bg-center bg-no-repeat"
+        src={loginBackground}
+        alt=""
+        aria-hidden="true"
+      />
       <form className="auth-overlay-form relative w-full h-full" onSubmit={submit} aria-label={mode === 'signup' ? 'Create Your Account' : 'Log In'}>
         <label className="sr-only" htmlFor="auth-email">Username</label>
         <input
@@ -2087,7 +2089,6 @@ function AuthScreen() {
           aria-pressed={gender === 'female'}
           onClick={() => setGender('female')}
         />
-        {mode === 'login' && <span className="auth-overlay-login-label">Log In</span>}
         <button
           className="auth-overlay-submit"
           type="submit"
@@ -2096,13 +2097,6 @@ function AuthScreen() {
         />
         {error && <p className="auth-overlay-feedback auth-error" role="alert">{error}</p>}
         {message && <p className="auth-overlay-feedback auth-message" role="status">{message}</p>}
-        <button
-          className="auth-mode-toggle"
-          type="button"
-          onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); setMessage(''); }}
-        >
-          {mode === 'login' ? 'Create an account' : 'Already have an account? Log In'}
-        </button>
       </form>
     </div>
   </main>;
