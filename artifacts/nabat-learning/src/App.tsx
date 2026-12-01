@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowRight, Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library, Mars,
+  Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library,
   MessageSquare, MoreHorizontal, Pencil, Plus, Send, Sparkles, User,
-  Lock, Trash2, Venus, Volume2, X, type LucideIcon,
+  Lock, Trash2, Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
 import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg';
@@ -2043,46 +2043,68 @@ function AuthScreen() {
     }
   };
 
-  return <main className="auth-screen" dir="ltr" style={{
-    backgroundImage: `linear-gradient(rgba(23,63,53,.12),rgba(23,63,53,.18)),url("${loginBackground}")`,
-  }}>
-    <section className="auth-card">
-      <h1>{mode === 'signup' ? 'Create Your Account' : 'Welcome Back'}</h1>
-      <p className="auth-subtitle">
-        {mode === 'signup'
-          ? 'Join KHWARIZM and start learning smarter'
-          : 'Sign in to KHWARIZM and continue learning'}
-      </p>
-      <form className="auth-form" onSubmit={submit}>
-        <label htmlFor="auth-email">Username</label>
-        <div className="auth-input-wrap">
-          <User aria-hidden="true" />
-          <input id="auth-email" type="email" autoComplete="email" placeholder="you@example.com" required value={email} onChange={(event) => setEmail(event.target.value)} />
-        </div>
-        <label htmlFor="auth-password">Password</label>
-        <div className="auth-input-wrap">
-          <Lock aria-hidden="true" />
-          <input id="auth-password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="••••••••" minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} />
-        </div>
-        {mode === 'signup' && <div className="auth-gender-toggle" role="group" aria-label="Gender">
-          <button type="button" className={gender === 'male' ? 'active' : ''} aria-pressed={gender === 'male'} onClick={() => setGender('male')}>
-            <Mars aria-hidden="true" size={18} />Male
-          </button>
-          <button type="button" className={gender === 'female' ? 'active' : ''} aria-pressed={gender === 'female'} onClick={() => setGender('female')}>
-            <Venus aria-hidden="true" size={18} />Female
-          </button>
-        </div>}
-        {error && <p className="auth-error" role="alert">{error}</p>}
-        {message && <p className="auth-message" role="status">{message}</p>}
-        <button className="auth-submit" type="submit" disabled={busy}>
-          <span>{busy ? 'Please wait…' : mode === 'login' ? 'Log In' : 'Sign Up'}</span>
-          <ArrowRight aria-hidden="true" />
+  return <main
+    className="auth-screen h-screen w-screen overflow-hidden relative bg-cover bg-center bg-no-repeat"
+    dir="ltr"
+    style={{ backgroundImage: `url("${loginBackground}")` }}
+  >
+    <div className="auth-artboard relative w-full h-full">
+      <form className="auth-overlay-form relative w-full h-full" onSubmit={submit} aria-label={mode === 'signup' ? 'Create Your Account' : 'Log In'}>
+        <label className="sr-only" htmlFor="auth-email">Username</label>
+        <input
+          className="auth-overlay-input auth-overlay-username"
+          id="auth-email"
+          type="email"
+          autoComplete="email"
+          placeholder="Username"
+          required
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+        <label className="sr-only" htmlFor="auth-password">Password</label>
+        <input
+          className="auth-overlay-input auth-overlay-password"
+          id="auth-password"
+          type="password"
+          autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+          placeholder="Password"
+          minLength={6}
+          required
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <button
+          type="button"
+          className={`auth-overlay-gender auth-overlay-male ${gender === 'male' ? 'active' : ''}`}
+          aria-label="Male"
+          aria-pressed={gender === 'male'}
+          onClick={() => setGender('male')}
+        />
+        <button
+          type="button"
+          className={`auth-overlay-gender auth-overlay-female ${gender === 'female' ? 'active' : ''}`}
+          aria-label="Female"
+          aria-pressed={gender === 'female'}
+          onClick={() => setGender('female')}
+        />
+        {mode === 'login' && <span className="auth-overlay-login-label">Log In</span>}
+        <button
+          className="auth-overlay-submit"
+          type="submit"
+          disabled={busy}
+          aria-label={busy ? 'Please wait' : mode === 'login' ? 'Log In' : 'Sign Up'}
+        />
+        {error && <p className="auth-overlay-feedback auth-error" role="alert">{error}</p>}
+        {message && <p className="auth-overlay-feedback auth-message" role="status">{message}</p>}
+        <button
+          className="auth-mode-toggle"
+          type="button"
+          onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); setMessage(''); }}
+        >
+          {mode === 'login' ? 'Create an account' : 'Already have an account? Log In'}
         </button>
       </form>
-      <button className="auth-toggle" type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); setMessage(''); }}>
-        {mode === 'login' ? 'Need an account? Sign Up' : 'Already have an account? Log In'}
-      </button>
-    </section>
+    </div>
   </main>;
 }
 
