@@ -1905,6 +1905,12 @@ function ProfileScreen() {
     changePercent: number | null;
     totalActivities: number;
   }>({ hours: 0, minutes: 0, changePercent: 0, totalActivities: 0 });
+  const [progressSubjects, setProgressSubjects] = useState<{
+    id: string;
+    title: string;
+    completed: number;
+    total: number;
+  }[]>([]);
   const [signingOut, setSigningOut] = useState(false);
   const currentWeekday = new Date().getDay();
 
@@ -1919,11 +1925,25 @@ function ProfileScreen() {
       const name = fullName || user?.email?.split('@')[0] || '';
       if (active) setProfileName(name);
       if (!user) return;
-      const { data: rows, error: progressError } = await supabase
-        .from('user_progress')
-        .select('status,created_at')
-        .eq('user_id', user.id);
-      if (progressError) throw progressError;
+      const [progressResult, documentsResult, lessonContentResult] = await Promise.all([
+        supabase
+          .from('user_progress')
+          .select('lesson_id,status,created_at')
+          .eq('user_id', user.id)
+          .eq('status', 'completed'),
+        supabase
+          .from('documents')
+          .select('id,title,subject_id')
+          .eq('user_id', user.id),
+        supabase
+          .from('lesson_content')
+          .select('document_id,lesson_index')
+          .eq('user_id', user.id),
+      ]);
+      if (progressResult.error) throw progressResult.error;
+      if (documentsResult.error) throw documentsResult.error;
+      if (lessonContentResult.error) console.error('Profile lesson content error:', lessonContentResult.error);
+      const rows = progressResult.data ?? [];
       const completedRows = (rows ?? []).filter((row) => row.status === 'completed');
       const lessonsCompleted = completedRows.length;
       const points = lessonsCompleted * 100;
@@ -1937,6 +1957,9 @@ function ProfileScreen() {
       const activityDates = new Set(activities.map(({ date }) => dateKey(date)));
       const streakCursor = new Date();
       streakCursor.setHours(0, 0, 0, 0);
+      if (!activityDates.has(dateKey(streakCursor))) {
+        streakCursor.setDate(streakCursor.getDate() - 1);
+      }
       let streak = 0;
       while (activityDates.has(dateKey(streakCursor))) {
         streak += 1;
@@ -1973,6 +1996,36 @@ function ProfileScreen() {
         ? (thisWeekTotal === 0 ? 0 : null)
         : Math.round(((thisWeekTotal - lastWeekTotal) / lastWeekTotal) * 100);
       const estimatedMinutes = thisWeekTotal * 15;
+      const documents = documentsResult.data ?? [];
+      const rootDocuments = documents.filter((document) => !document.subject_id);
+      const completedLessonIds = new Set(completedRows.map((row) => row.lesson_id));
+      const lessonIndicesByDocument = new Map<string, Set<number>>();
+      (lessonContentResult.data ?? []).forEach((row) => {
+        if (typeof row.document_id !== 'string' || !Number.isInteger(row.lesson_index)) return;
+        const indices = lessonIndicesByDocument.get(row.document_id) ?? new Set<number>();
+        indices.add(Number(row.lesson_index));
+        lessonIndicesByDocument.set(row.document_id, indices);
+      });
+      const nextProgressSubjects = rootDocuments.map((subject) => {
+        const sourceDocuments = [
+          subject,
+          ...documents.filter((document) => document.subject_id === subject.id),
+        ];
+        let total = 0;
+        let completed = 0;
+        sourceDocuments.forEach((source) => {
+          const cachedLessons = readCachedLessons(source.id);
+          const cachedContentIndices = [...(lessonIndicesByDocument.get(source.id) ?? [])];
+          const lessonIds = cachedLessons
+            ? cachedLessons.map((lesson) => lesson.id)
+            : cachedContentIndices.length
+              ? cachedContentIndices.map((index) => makeLessonId(source.id, index))
+              : [makeLessonId(source.id, 0)];
+          total += lessonIds.length;
+          completed += lessonIds.filter((id) => completedLessonIds.has(id)).length;
+        });
+        return { id: subject.id, title: subject.title, completed, total };
+      });
       if (active) {
         setProfileStats({ lessonsCompleted, points, streak });
         setWeeklyActivity(nextWeeklyActivity);
@@ -1982,6 +2035,7 @@ function ProfileScreen() {
           changePercent,
           totalActivities: thisWeekTotal,
         });
+        setProgressSubjects(nextProgressSubjects);
       }
     };
     loadProfile().catch((error) => console.error(error));
@@ -2013,6 +2067,7 @@ function ProfileScreen() {
       setProfileStats({ lessonsCompleted: 0, points: 0, streak: 0 });
       setWeeklyActivity((current) => current.map((day) => ({ ...day, count: 0, height: 5 })));
       setWeeklySummary({ hours: 0, minutes: 0, changePercent: 0, totalActivities: 0 });
+      setProgressSubjects([]);
       navigate('/', { replace: true });
     } catch (error) {
       console.error('Profile sign-out error:', error);
@@ -2050,9 +2105,13 @@ function ProfileScreen() {
     </section>
     <div className="section-head"><h2>رحلة تقدّمي</h2><span>عرض المسار</span></div>
     <div className="progress-list">
-      <div className="progress-item"><div className="progress-icon"><BookOpen size={20} /></div><div className="progress-copy"><strong>العلوم</strong><small>٤ من ١٠ دروس</small></div><span className="progress-value">٤٠٪</span></div>
-      <div className="progress-item"><div className="progress-icon"><Atom size={20} /></div><div className="progress-copy"><strong>الرياضيات</strong><small>٦ من ١٢ درساً</small></div><span className="progress-value">٥٠٪</span></div>
-      <div className="progress-item"><div className="progress-icon"><Award size={20} /></div><div className="progress-copy"><strong>إنجازاتي</strong><small>حصلتِ على ٣ شارات</small></div><span className="progress-value">٣ شارات</span></div>
+      {progressSubjects.length
+        ? progressSubjects.map((subject) => <div className="progress-item" key={subject.id}>
+          <div className="progress-icon"><BookOpen size={20} /></div>
+          <div className="progress-copy"><strong>{subject.title}</strong><small>{subject.completed.toLocaleString('ar')} من {subject.total.toLocaleString('ar')} دروس</small></div>
+          <span className="progress-value">{subject.total ? Math.round((subject.completed / subject.total) * 100).toLocaleString('ar') : '0'}٪</span>
+        </div>)
+        : <p className="progress-item">لم تقم برفع أي مواد بعد</p>}
     </div>
     <p className="profile-footnote">كل خطوة تعلّم هي بذرة لمستقبل أجمل.</p>
     <button
