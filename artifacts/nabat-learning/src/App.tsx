@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library,
-  MessageSquare, MoreHorizontal, Pause, Pencil, Play, Plus, Send, Sparkles, User,
+  MessageSquare, MoreHorizontal, Pencil, Plus, Send, Sparkles, User,
   Lock, Trash2, Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
@@ -13,7 +13,7 @@ type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
 type TutorDocument = { id: string; title: string; extracted_text: string | null };
 type ChatSession = { session_id: string; title: string; created_at: string };
 type ReelCheckpoint = { question: string; options: string[]; correctAnswer: string };
-type ReelScene = { scene: number; text_on_screen: string; narration: string; visual_keyword: string; checkpoint: ReelCheckpoint | null };
+type ReelScene = { scene: number; text_on_screen: string; narration: string; mind_map_keywords: string[]; checkpoint: ReelCheckpoint | null };
 type QuizQuestion = { question: string; options: string[]; correctAnswer: string; explanation: string };
 type MapLesson = { id: string; title: string };
 type WhiteboardNote = { id: string; text: string; color: 'yellow' | 'green' | 'blue' | 'white'; editing: boolean };
@@ -792,6 +792,7 @@ function ReelsScreen() {
   const [attempt, setAttempt] = useState(0);
   const [activeScene, setActiveScene] = useState(0);
   const [progress, setProgress] = useState(0);
+  const [selectedMindMapKeyword, setSelectedMindMapKeyword] = useState<number | null>(null);
   const [checkpointPassed, setCheckpointPassed] = useState(false);
   const [answerError, setAnswerError] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -830,6 +831,7 @@ function ReelsScreen() {
     if (!('speechSynthesis' in window)) return;
     utteranceRef.current = null;
     elapsedRef.current = 0;
+    setSelectedMindMapKeyword(null);
     setPlaying(false);
     setProgress(0);
     return () => {
@@ -893,7 +895,12 @@ function ReelsScreen() {
       const result = payload as { scenes: ReelScene[] };
       if (
         result.scenes.length !== 3 ||
-        !result.scenes.every((scene) => scene.visual_keyword?.trim()) ||
+        !result.scenes.every((scene) =>
+          Array.isArray(scene.mind_map_keywords) &&
+          scene.mind_map_keywords.length >= 3 &&
+          scene.mind_map_keywords.length <= 4 &&
+          scene.mind_map_keywords.every((keyword) => typeof keyword === 'string' && keyword.trim())
+        ) ||
         !result.scenes[1]?.checkpoint
       ) {
         throw new Error('استجابة المقاطع غير مكتملة.');
@@ -1068,22 +1075,65 @@ function ReelsScreen() {
     <div className="reel-top-progress"><span style={{ width: `${progressWidth}%` }} /></div>
     <main className="reels-screen reel-scroll" dir="rtl" ref={containerRef} onScroll={handleScroll}>
       {scenes.map((scene, index) => {
-        const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(scene.visual_keyword)}?width=1080&height=1920&nologo=true`;
+        const keywordPositions = [{ x: 50, y: 8 }, { x: 87, y: 48 }, { x: 50, y: 90 }, { x: 13, y: 52 }];
         return <section className="reel-slide" key={scene.scene}>
-        <div className="reel-art" aria-hidden="true" style={{
-          backgroundImage: `linear-gradient(rgba(23,63,53,.68),rgba(18,40,33,.76)),url("${imageUrl}")`,
-          backgroundPosition: 'center',
-          backgroundSize: 'cover',
-        }}><div className="reel-orbit" /><div className="reel-core" /></div>
+        <div className="reel-art">
+          <div className="mind-map-canvas" role="group" aria-label="خريطة ذهنية تفاعلية" style={{
+            position: 'absolute', zIndex: 1, top: '13%', left: '50%', transform: 'translateX(-50%)',
+            width: 'min(72vw, 300px)', aspectRatio: '1',
+          }}>
+            <svg viewBox="0 0 100 100" aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}>
+              {scene.mind_map_keywords.map((keyword, keywordIndex) => {
+                const point = keywordPositions[keywordIndex];
+                return <line key={`${keyword}-${keywordIndex}`} x1="50" y1="50" x2={point.x} y2={point.y} stroke="#789477" strokeWidth="1.4" opacity="0.9" />;
+              })}
+            </svg>
+            <button
+              type="button"
+              className="animate-pulse transition-transform hover:scale-105"
+              aria-label={playing ? 'إيقاف الصوت' : 'تشغيل الصوت'}
+              onClick={() => togglePlayback(scene.narration)}
+              style={{
+                position: 'absolute', zIndex: 2, top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+                width: '40%', aspectRatio: '1', borderRadius: '50%', border: '3px solid rgba(255,255,255,.65)',
+                background: '#D6A84F', color: '#173F35', boxShadow: '0 0 38px rgba(214,168,79,.5)',
+                display: 'grid', placeItems: 'center', padding: 8, textAlign: 'center', fontWeight: 700,
+                fontSize: 'clamp(10px, 3vw, 13px)',
+              }}
+            >
+              {routeState?.selectedLanguage === 'en' ? 'MAIN IDEA' : 'الفكرة الرئيسية'}
+            </button>
+            {scene.mind_map_keywords.map((keyword, keywordIndex) => {
+              const point = keywordPositions[keywordIndex];
+              const selected = selectedMindMapKeyword === keywordIndex;
+              return <button
+                type="button"
+                key={`${keyword}-${keywordIndex}`}
+                className="transition-transform duration-200 hover:scale-110 active:scale-95"
+                aria-pressed={selected}
+                onClick={() => setSelectedMindMapKeyword(selected ? null : keywordIndex)}
+                style={{
+                  position: 'absolute', zIndex: 2, top: `${point.y}%`, left: `${point.x}%`,
+                  transform: 'translate(-50%, -50%)', width: '27%', minWidth: 70, maxWidth: 92,
+                  aspectRatio: '1', borderRadius: '50%', border: selected ? '3px solid #F5F0E6' : '1px solid rgba(255,255,255,.55)',
+                  background: '#789477', color: '#fff', boxShadow: selected ? '0 0 20px rgba(245,240,230,.55)' : '0 8px 22px rgba(0,0,0,.25)',
+                  display: 'grid', placeItems: 'center', padding: 6, textAlign: 'center', fontWeight: 700,
+                  fontSize: 'clamp(10px, 3vw, 13px)', lineHeight: 1.2, overflowWrap: 'anywhere',
+                }}
+              >
+                {keyword}
+              </button>;
+            })}
+          </div>
+        </div>
         <div className="reel-top"><button className="icon-button" aria-label={playing ? 'إيقاف الصوت' : 'تشغيل الصوت'} data-testid={`button-reel-speech-top-${scene.scene}`} onClick={() => togglePlayback(scene.narration)}><Volume2 size={19} /></button><div className="brand"><img src={logo} alt="" className="brand-mark" /><span className="brand-name">لحظة تعلّم</span></div></div>
         <button className="reel-close" aria-label="إغلاق والعودة للمسار" onClick={() => navigate(returnTo)}><X size={20} /></button>
-        <button className="reel-center-play" aria-label={playing ? 'إيقاف المقطع' : 'تشغيل المقطع'} onClick={() => togglePlayback(scene.narration)}>{playing ? <Pause size={23} fill="currentColor" /> : <Play size={23} fill="currentColor" />}</button>
         <aside className="reel-actions">
           <button className={`reel-action ${liked ? 'selected' : ''}`} onClick={() => setLiked(!liked)} aria-label={liked ? 'إزالة الإعجاب' : 'إعجاب'}><Heart fill={liked ? 'currentColor' : 'none'} /><span>{liked ? '١٫٣ ألف' : '١٫٢ ألف'}</span></button>
           <button className={`reel-action ${saved ? 'selected' : ''}`} onClick={() => setSaved(!saved)} aria-label={saved ? 'إزالة من المحفوظات' : 'حفظ المقطع'}><Bookmark fill={saved ? 'currentColor' : 'none'} /><span>{saved ? 'تم الحفظ' : 'حفظ'}</span></button>
           <button className="reel-action" onClick={() => togglePlayback(scene.narration)} aria-label={playing ? 'إيقاف الصوت' : 'تشغيل الصوت'} data-testid={`button-reel-speech-${scene.scene}`}><Volume2 /><span>{playing ? 'إيقاف' : 'الصوت'}</span></button>
         </aside>
-        <div className="reel-content">
+        <div className="reel-content" style={{ top: '64%', bottom: 'auto', right: 22, left: 74 }}>
           <span className="reel-tag">{routeState?.lessonTitle || 'لحظة تعلّم'} · المشهد {index + 1}</span>
           <h1>{scene.text_on_screen}</h1><p>{scene.narration}</p>
         </div>
