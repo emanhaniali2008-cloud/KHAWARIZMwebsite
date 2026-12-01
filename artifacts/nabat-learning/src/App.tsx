@@ -17,7 +17,7 @@ type ReelScene = { scene: number; text_on_screen: string; narration: string; vis
 type QuizQuestion = { question: string; options: string[]; correctAnswer: string; explanation: string };
 type MapLesson = { id: string; title: string };
 type WhiteboardNote = { id: string; text: string; color: 'yellow' | 'green' | 'blue' | 'white'; editing: boolean };
-type LessonRouteState = { from?: string; subjectId?: string; document_id?: string; selectedLanguage?: 'ar' | 'en'; lessonId?: string; lessonTitle?: string; quizScore?: number; initialAssessment?: boolean };
+type LessonRouteState = { from?: string; subjectId?: string; document_id?: string; lessonIndex?: number; selectedLanguage?: 'ar' | 'en'; lessonId?: string; lessonTitle?: string; quizScore?: number; initialAssessment?: boolean };
 const lessonGenerationPromises = new Map<string, Promise<MapLesson[]>>();
 const unreadablePdfTextError = 'تعذر قراءة النص العربي من الملف. يرجى التأكد من أن الملف نصي وليس صورة.';
 const getErrorMessage = (error: unknown) =>
@@ -213,6 +213,7 @@ function LibraryScreen() {
     from: string;
     subjectId: string;
     document_id: string;
+    lessonIndex: number;
     lessonId: string;
     lessonTitle: string;
     initialAssessment: true;
@@ -359,6 +360,7 @@ function LibraryScreen() {
           from: `/map/${insertedDocument.id}`,
           subjectId: insertedDocument.id,
           document_id: insertedDocument.id,
+          lessonIndex: 0,
           lessonId: makeLessonId(insertedDocument.id, 0),
           lessonTitle: file.name,
           initialAssessment: true,
@@ -756,6 +758,7 @@ function MapScreen() {
                     from: location.pathname,
                     subjectId,
                     document_id: subjectId,
+                    lessonIndex: index,
                     selectedLanguage: routeState?.selectedLanguage ?? 'ar',
                     lessonId: lesson.id,
                     lessonTitle: lesson.title,
@@ -856,6 +859,7 @@ function ReelsScreen() {
         text,
         quiz_score: quizScore,
         document_id: routeState?.document_id ?? routeState?.subjectId,
+        lessonIndex: routeState?.lessonIndex ?? 0,
       });
       let response: Response | undefined;
       for (let retry = 0; retry < 2; retry += 1) {
@@ -1159,7 +1163,11 @@ function QuizScreen() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${data.session.access_token}`,
         },
-        body: JSON.stringify({ text, selectedLanguage: routeState?.selectedLanguage ?? 'ar' }),
+        body: JSON.stringify({
+          text,
+          selectedLanguage: routeState?.selectedLanguage ?? 'ar',
+          lessonIndex: routeState?.lessonIndex ?? 0,
+        }),
       });
       const payload = await readApiJson(response) as { questions: QuizQuestion[]; error?: string };
       if (!response.ok) throw new Error(payload.error || 'تعذر إنشاء الاختبار.');
