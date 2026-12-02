@@ -198,17 +198,27 @@ const imageOcrResults = new Map<string, { text: string; expiresAt: number }>();
 const IMAGE_OCR_RESULT_TTL_MS = 15 * 60_000;
 const IMAGE_OCR_RESULT_LIMIT = 64;
 
-function geminiErrorDetails(error: unknown): { status: number; message: string } {
+function geminiErrorDetails(error: unknown): { status: number; code: string | number | null; message: string } {
   const apiError = error as {
     status?: unknown;
     code?: unknown;
     response?: { status?: unknown };
     message?: unknown;
   };
+  const rawStatus = apiError?.status ?? apiError?.response?.status ?? apiError?.code;
   return {
-    status: Number(apiError?.status ?? apiError?.response?.status),
+    status: Number(rawStatus),
+    code: typeof apiError?.code === "string" || typeof apiError?.code === "number" ? apiError.code : null,
     message: `${String(apiError?.message ?? error)} ${String(apiError?.status ?? "")} ${String(apiError?.code ?? "")}`,
   };
+}
+
+function sanitizeGeminiDiagnosticMessage(message: string): string {
+  return message
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+    .replace(/(api[_-]?key|key)=([^&\s]+)/gi, "$1=[REDACTED]")
+    .slice(0, 500);
 }
 
 function imageModelCooldownMs(error: unknown, timedOut = false): number {
@@ -224,27 +234,53 @@ function imageModelCooldownMs(error: unknown, timedOut = false): number {
   return timedOut || status === 504 ? 30_000 : status === 503 ? 60_000 : 15_000;
 }
 
-async function isImageOcrModelAvailable(ai: GoogleGenAI, model: string): Promise<boolean> {
+type ImageOcrDiagnosticLogger = (details: Record<string, unknown>, message: string) => void;
+
+async function isImageOcrModelAvailable(
+  ai: GoogleGenAI,
+  model: string,
+  logDiagnostic: ImageOcrDiagnosticLogger,
+): Promise<boolean> {
   const now = Date.now();
   const cooldownUntil = imageModelCooldowns.get(model) ?? 0;
-  if (cooldownUntil > now) return false;
+  if (cooldownUntil > now) {
+    logDiagnostic({ model, stage: "models.get", status: null, errorCode: null, providerMessage: null, action: "skipped_cooldown", cooldownUntil }, "Image OCR model skipped");
+    return false;
+  }
   if (cooldownUntil) imageModelCooldowns.delete(model);
 
   const cached = imageModelAvailability.get(model);
-  if (cached && cached.expiresAt > now) return cached.available;
+  if (cached && cached.expiresAt > now) {
+    if (!cached.available) {
+      logDiagnostic({ model, stage: "models.get", status: null, errorCode: null, providerMessage: null, action: "skipped_unavailable_cache" }, "Image OCR model skipped");
+    }
+    return cached.available;
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5_000);
+  logDiagnostic({ model, stage: "models.get", status: null, errorCode: null, providerMessage: null, action: "attempted" }, "Checking image OCR model");
   try {
     const modelInfo = await ai.models.get({ model, config: { abortSignal: controller.signal } });
     const supportedActions = modelInfo.supportedActions;
     const available = !supportedActions?.length || supportedActions.includes("generateContent");
     imageModelAvailability.set(model, { available, expiresAt: now + 5 * 60_000 });
+    if (!available) {
+      logDiagnostic({ model, stage: "models.get", status: null, errorCode: null, providerMessage: "generateContent is not supported", action: "skipped_unsupported" }, "Image OCR model skipped");
+    } else {
+      logDiagnostic({ model, stage: "models.get", status: null, errorCode: null, providerMessage: null, action: "available" }, "Image OCR model available");
+    }
     return available;
   } catch (error) {
-    const { status, message } = geminiErrorDetails(error);
-    if (status === 401 || status === 403) throw error;
-    imageModelCooldowns.set(model, now + imageModelCooldownMs(error, controller.signal.aborted));
+    const { status, code, message } = geminiErrorDetails(error);
+    const providerMessage = sanitizeGeminiDiagnosticMessage(message);
+    if (status === 401 || status === 403) {
+      logDiagnostic({ model, stage: "models.get", status, errorCode: code, providerMessage, action: "failed_no_fallback" }, "Image OCR model availability failed");
+      throw new GeminiFallbackError();
+    }
+    const cooldownMs = imageModelCooldownMs(error, controller.signal.aborted);
+    imageModelCooldowns.set(model, now + cooldownMs);
+    logDiagnostic({ model, stage: "models.get", status: Number.isFinite(status) ? status : null, errorCode: code, providerMessage, action: "placed_in_cooldown", cooldownMs }, "Image OCR model availability failed");
     if (status === 404 || /NOT_FOUND|model.{0,20}not found/i.test(message)) {
       imageModelAvailability.set(model, { available: false, expiresAt: now + 60 * 60_000 });
     }
@@ -254,21 +290,31 @@ async function isImageOcrModelAvailable(ai: GoogleGenAI, model: string): Promise
   }
 }
 
-async function callImageOcrWithFallback(buffer: Buffer, mimeType: string, prompt: string): Promise<string> {
+async function callImageOcrWithFallback(
+  buffer: Buffer,
+  mimeType: string,
+  prompt: string,
+  logDiagnostic: ImageOcrDiagnosticLogger,
+): Promise<string> {
   const ai = makeGeminiClient(30_000);
   if (!ai) throw new Error("Gemini API key is not configured on the server.");
   let failedAttempts = 0;
 
   for (const model of FREE_GEMINI_FALLBACK_MODELS) {
-    if ((imageModelCooldowns.get(model) ?? 0) > Date.now()) continue;
+    const cooldownUntil = imageModelCooldowns.get(model) ?? 0;
+    if (cooldownUntil > Date.now()) {
+      logDiagnostic({ model, stage: "generateContent", status: null, errorCode: null, providerMessage: null, action: "skipped_cooldown", cooldownUntil }, "Image OCR model skipped");
+      continue;
+    }
     if (failedAttempts) await new Promise((resolve) => setTimeout(resolve, Math.min(250 * 2 ** (failedAttempts - 1), 1_000)));
-    if (!await isImageOcrModelAvailable(ai, model)) {
+    if (!await isImageOcrModelAvailable(ai, model, logDiagnostic)) {
       failedAttempts += 1;
       continue;
     }
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30_000);
+    logDiagnostic({ model, stage: "generateContent", status: null, errorCode: null, providerMessage: null, action: "attempted" }, "Generating image OCR");
     try {
       const response = await ai.models.generateContent({
         model,
@@ -282,16 +328,25 @@ async function callImageOcrWithFallback(buffer: Buffer, mimeType: string, prompt
         config: { maxOutputTokens: 8192, abortSignal: controller.signal },
       });
       const text = response.text?.trim();
-      if (text) return text;
+      if (text) {
+        logDiagnostic({ model, stage: "generateContent", status: null, errorCode: null, providerMessage: null, action: "succeeded" }, "Image OCR model succeeded");
+        return text;
+      }
       throw new Error("Gemini returned an empty response.");
     } catch (error) {
-      const { status, message } = geminiErrorDetails(error);
+      const { status, code, message } = geminiErrorDetails(error);
+      const providerMessage = sanitizeGeminiDiagnosticMessage(message);
       const retryable = [404, 429, 503, 504].includes(status) ||
         controller.signal.aborted ||
         error instanceof TypeError ||
         /UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED|timed?\s*out|timeout|fetch failed|temporar|empty response/i.test(message);
-      if (!retryable) throw error;
-      imageModelCooldowns.set(model, Date.now() + imageModelCooldownMs(error, controller.signal.aborted));
+      if (!retryable) {
+        logDiagnostic({ model, stage: "generateContent", status: Number.isFinite(status) ? status : null, errorCode: code, providerMessage, action: "failed_no_fallback" }, "Image OCR generation failed");
+        throw new GeminiFallbackError();
+      }
+      const cooldownMs = imageModelCooldownMs(error, controller.signal.aborted);
+      imageModelCooldowns.set(model, Date.now() + cooldownMs);
+      logDiagnostic({ model, stage: "generateContent", status: Number.isFinite(status) ? status : null, errorCode: code, providerMessage, action: "placed_in_cooldown", cooldownMs }, "Image OCR generation failed");
       if (status === 404 || /NOT_FOUND|model.{0,20}not found/i.test(message)) {
         imageModelAvailability.set(model, { available: false, expiresAt: Date.now() + 60 * 60_000 });
       }
@@ -473,6 +528,7 @@ router.post(
             req.body,
             uploadedFile.mimeType,
             "Extract all text from this image accurately. Return ONLY text.",
+            (details, message) => req.log.warn(details, message),
           );
           if (!text.trim()) throw new Error("تعذر استخراج النص. يرجى التأكد من وضوح الصورة.");
           const uploadCounted = await updateDailyUploadUsage(userClient, authenticatedUser.userId, today, true);
@@ -519,7 +575,17 @@ router.post(
       }
       res.json(ExtractPdfResponse.parse({ text: extractedText }));
     } catch (error) {
-      req.log.error({ err: error, fileType: uploadedFile.kind }, "Uploaded file text extraction failed");
+      if (uploadedFile.kind === "image") {
+        const { status, code, message } = geminiErrorDetails(error);
+        req.log.error({
+          fileType: "image",
+          status: Number.isFinite(status) ? status : null,
+          errorCode: code,
+          providerMessage: sanitizeGeminiDiagnosticMessage(message),
+        }, "Uploaded file text extraction failed");
+      } else {
+        req.log.error({ err: error, fileType: uploadedFile.kind }, "Uploaded file text extraction failed");
+      }
       const message = publicErrorMessage(error);
       if (error instanceof DailyUploadLimitError) {
         res.status(429).json({ error: "limit_reached", message: DAILY_UPLOAD_LIMIT_MESSAGE });
