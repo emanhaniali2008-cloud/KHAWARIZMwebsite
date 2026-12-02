@@ -329,8 +329,8 @@ function LibraryScreen() {
           }
         }
         if (!response) throw new Error('تعذر الاتصال بالخادم. يرجى المحاولة مرة أخرى.');
-        const payload = await readApiJson(response) as { text?: string; error?: string };
-        if (!response.ok) throw new Error(payload.error || 'تعذر استخراج النص من ملف PDF.');
+        const payload = await readApiJson(response) as { text?: string; error?: string; message?: string };
+        if (!response.ok) throw new Error(payload.error || payload.message || 'تعذر استخراج النص من الملف.');
         extractedText = payload.text?.trim() ?? '';
         if (!extractedText) throw new Error('No readable text in PDF');
       } catch (error) {
@@ -378,15 +378,17 @@ function LibraryScreen() {
     } catch (error) {
       console.error('Upload Error:', error);
       const message = getErrorMessage(error);
-      if (message.includes('limit_reached')) {
-        window.alert('لقد وصلت للحد الأقصى لرفع الملفات اليوم (3 ملفات). يرجى المحاولة غداً.');
-      } else {
-        setUploadError(
-          message === unreadablePdfTextError
+      const visibleError = message.includes('limit_reached')
+        ? 'لقد وصلت للحد الأقصى لرفع الملفات اليوم (3 ملفات). يرجى المحاولة غداً.'
+        : message.includes('الخادم مشغول حالياً')
+          ? 'الخادم مشغول حالياً، يرجى المحاولة بعد قليل.'
+          : message === unreadablePdfTextError
             ? unreadablePdfTextError
-            : 'تعذر رفع الملف. قد يكون الملف كبيراً جداً أو الخادم مشغولاً. يرجى المحاولة مرة أخرى.',
-        );
-      }
+            : message && message !== 'Failed to fetch'
+              ? message
+              : 'تعذر رفع الملف. قد يكون الملف كبيراً جداً أو الخادم مشغولاً. يرجى المحاولة مرة أخرى.';
+      window.alert(visibleError);
+      if (!message.includes('limit_reached')) setUploadError(visibleError);
     } finally {
       setUploading(false);
     }
