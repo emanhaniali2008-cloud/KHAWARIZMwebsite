@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
 import express, { Router, type IRouter, type Request } from "express";
+import mammoth from "mammoth";
 import { PDFParse } from "pdf-parse";
 import {
   ExtractPdfResponse,
@@ -85,6 +86,67 @@ function publicErrorMessage(error: unknown): string {
   return key ? message.replaceAll(key, "[redacted]") : message;
 }
 
+function getUploadedFileType(req: Request): { kind: "pdf" | "docx" | "image"; mimeType: string } | null {
+  const contentType = (req.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  let fileName = req.get("x-file-name") ?? "";
+  try {
+    fileName = decodeURIComponent(fileName);
+  } catch {}
+  const extension = fileName.split(".").pop()?.toLowerCase();
+  if (contentType === "application/pdf" || extension === "pdf") {
+    return { kind: "pdf", mimeType: "application/pdf" };
+  }
+  if (
+    contentType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    extension === "docx"
+  ) {
+    return {
+      kind: "docx",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    };
+  }
+  if (contentType === "image/png" || extension === "png") {
+    return { kind: "image", mimeType: "image/png" };
+  }
+  if (contentType === "image/jpeg" || ["jpg", "jpeg"].includes(extension ?? "")) {
+    return { kind: "image", mimeType: "image/jpeg" };
+  }
+  return null;
+}
+
+async function extractWithGeminiOcr(buffer: Buffer, mimeType: string, prompt: string): Promise<string> {
+  const ai = makeGeminiClient(100_000);
+  if (!ai) throw new Error("Gemini API key is not configured on the server.");
+  const response = await ai.models.generateContent({
+    model: "gemini-1.5-flash",
+    contents: [{
+      role: "user",
+      parts: [
+        { text: prompt },
+        { inlineData: { mimeType, data: buffer.toString("base64") } },
+      ],
+    }],
+    config: { maxOutputTokens: 8192 },
+  });
+  return response.text?.trim() ?? "";
+}
+
+async function extractPdfText(buffer: Buffer): Promise<string> {
+  let parser: PDFParse | undefined;
+  try {
+    parser = new PDFParse({
+      data: buffer,
+      cMapUrl: PDF_CMAP_URL,
+      cMapPacked: true,
+      useWorkerFetch: true,
+    });
+    const { pages } = await parser.getText();
+    return pages.map((page) => page.text.trim()).filter(Boolean).join("\n");
+  } finally {
+    if (parser) await parser.destroy();
+  }
+}
+
 async function generateJson(
   prompt: string,
   models: readonly string[] = GEMINI_MODELS,
@@ -118,46 +180,61 @@ async function generateJson(
 
 router.post(
   "/extract-pdf",
-  express.raw({ type: "application/pdf", limit: "5mb" }),
+  express.raw({ type: "*/*", limit: "5mb" }),
   async (req, res): Promise<void> => {
     if (!await hasValidUser(req)) {
       res.status(401).json({ error: "تسجيل الدخول مطلوب." });
       return;
     }
-    if (!Buffer.isBuffer(req.body) || req.body.length < 5 ||
-      req.body.subarray(0, 5).toString("ascii") !== "%PDF-") {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) {
+      res.status(400).json({ error: "الملف المرفوع فارغ أو غير صالح." });
+      return;
+    }
+    const uploadedFile = getUploadedFileType(req);
+    if (!uploadedFile) {
+      res.status(400).json({ error: "نوع الملف غير مدعوم." });
+      return;
+    }
+    if (uploadedFile.kind === "pdf" && (
+      req.body.length < 5 || req.body.subarray(0, 5).toString("ascii") !== "%PDF-"
+    )) {
       res.status(400).json({ error: "الملف المرفوع ليس ملف PDF صالحاً." });
       return;
     }
-
-    let parser: PDFParse | undefined;
     try {
-      parser = new PDFParse({
-        data: req.body,
-        cMapUrl: PDF_CMAP_URL,
-        cMapPacked: true,
-        useWorkerFetch: true,
-      });
-      const { pages } = await parser.getText();
-      const extractedText = pages.map((page) => page.text.trim()).filter(Boolean).join("\n");
-      if (!extractedText) {
-        res.status(400).json({
-          error: "تعذر قراءة النص العربي من الملف. يرجى التأكد من أن الملف نصي وليس صورة.",
-        });
-        return;
+      let extractedText = "";
+      if (uploadedFile.kind === "docx") {
+        const result = await mammoth.extractRawText({ buffer: req.body });
+        extractedText = result.value.trim();
+      } else if (uploadedFile.kind === "image") {
+        extractedText = await extractWithGeminiOcr(
+          req.body,
+          uploadedFile.mimeType,
+          "Extract all text from this image accurately. Return ONLY text.",
+        );
+      } else {
+        try {
+          extractedText = await extractPdfText(req.body);
+        } catch (error) {
+          req.log.warn({ err: error }, "PDF text extraction failed; attempting OCR fallback");
+        }
+        if (extractedText.trim().length <= 50) {
+          extractedText = await extractWithGeminiOcr(
+            req.body,
+            uploadedFile.mimeType,
+            "This is a scanned PDF document. Use OCR to extract all the text from it accurately. Return ONLY the extracted text.",
+          );
+        }
+      }
+      if (!extractedText.trim()) {
+        throw new Error("تعذر استخراج النص. يرجى التأكد من وضوح الملف.");
       }
       res.json(ExtractPdfResponse.parse({ text: extractedText }));
     } catch (error) {
-      req.log.error({ err: error }, "PDF text extraction failed");
-      res.status(400).json({ error: "تعذر استخراج نص من ملف PDF." });
-    } finally {
-      if (parser) {
-        try {
-          await parser.destroy();
-        } catch (error) {
-          req.log.warn({ err: error }, "PDF parser cleanup failed");
-        }
-      }
+      req.log.error({ err: error, fileType: uploadedFile.kind }, "Uploaded file text extraction failed");
+      const message = publicErrorMessage(error);
+      const status = message === "تعذر استخراج النص. يرجى التأكد من وضوح الملف." ? 400 : 500;
+      res.status(status).json({ error: message });
     }
   },
 );

@@ -322,8 +322,9 @@ function LibraryScreen() {
             response = await fetch('/api/extract-pdf', {
               method: 'POST',
               headers: {
-                'Content-Type': 'application/pdf',
+                'Content-Type': file.type || 'application/octet-stream',
                 Authorization: `Bearer ${sessionData.session.access_token}`,
+                'X-File-Name': encodeURIComponent(file.name),
               },
               body: file,
               signal: controller.signal,
@@ -491,7 +492,7 @@ function LibraryScreen() {
       <div className="eyebrow">مساحة تعلّمك</div>
       <h1 className="page-title">مرحباً بك في خوارزم</h1>
       <p className="welcome-copy">اختر مادة وابدأ رحلة تعلّم جديدة.</p>
-      <input ref={fileInput} className="hidden-file-input" type="file" accept=".pdf,application/pdf" onChange={uploadPdf} />
+      <input ref={fileInput} className="hidden-file-input" type="file" accept=".pdf,.docx,.png,.jpg,.jpeg" onChange={uploadPdf} />
       <section className={`subject-grid ${!loadingDocuments && documents.length === 0 ? 'empty' : ''}`} aria-label="المواد الدراسية">
         {loadingDocuments && <p className="library-status">جارٍ تحميل المواد...</p>}
         {documentsError && <p className="library-status error">{documentsError}</p>}
@@ -525,7 +526,7 @@ function LibraryScreen() {
         </button>
       </section>
       {uploadError && <p className="library-status error" role="alert">{uploadError}</p>}
-      <p className="text-red-500 text-xs">ملاحظات: ملفات PDF نصية فقط (غير ممسوحة ضوئياً أو بخط اليد). الحجم الأقصى 5 ميجابايت. تجنب الملفات التي تحتوي على لغتين معاً.</p>
+      <p className="text-red-500 text-xs">ملاحظات: الملفات المدعومة: PDF, Word, صور (PNG/JPG). الحجم الأقصى 5 ميجابايت.</p>
       <p className="text-xs text-gray-500 text-center mt-4">ملاحظة: هذه نسخة تجريبية. هناك خلل في الصوت حالياً، ولم نتمكن من توليد فيديو حقيقي، ولكن تمت محاكاة الريلز باستخدام الصور والنصوص.</p>
       <p className="text-xs text-gray-500 text-center mt-4">ملاحظة: إذا تعذّر إنشاء الاختبار، يرجى إعادة المحاولة. إذا استمرت المشكلة، فقد يكون السبب عدم توافق صيغة الملف أو نوعه. يُرجى التأكد من أن الملف يستوفي شروط رفع الملفات المذكورة أعلاه، أو تجربة رفع ملف آخر متوافق.</p>
     </div>
