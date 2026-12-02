@@ -209,6 +209,7 @@ function LibraryScreen() {
   const fileInput = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState('');
   const [uploadTargetSubjectId, setUploadTargetSubjectId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -275,20 +276,17 @@ function LibraryScreen() {
   };
 
   const uploadPdf = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files ?? []);
     const targetSubjectId = uploadTargetSubjectId;
     event.target.value = '';
-    if (!file) return;
+    if (!files.length) return;
     setUploading(true);
+    setUploadProgress(`جاري رفع الملف 1 من ${files.length}...`);
     setUploadError('');
     try {
       await fetch('/api/ping').catch((error) => {
         console.warn('API wake-up ping failed:', error);
       });
-      if (file.size > 5 * 1024 * 1024) {
-        window.alert('الملف كبير جداً. الحد الأقصى 5 ميجابايت.');
-        return;
-      }
       if (!supabase) {
         window.alert('إعدادات تسجيل الدخول غير مكتملة.');
         return;
@@ -302,84 +300,103 @@ function LibraryScreen() {
       if (sessionError) throw sessionError;
       if (!sessionData.session) throw new Error('يرجى تسجيل الدخول مجدداً.');
 
-      let extractedText = '';
-      try {
-        let response: Response | undefined;
-        for (let retry = 0; retry < 2; retry += 1) {
-          const controller = new AbortController();
-          const timeout = window.setTimeout(() => controller.abort(), 120_000);
-          try {
-            response = await fetch('/api/extract-pdf', {
-              method: 'POST',
-              headers: {
-                'Content-Type': file.type || 'application/octet-stream',
-                Authorization: `Bearer ${sessionData.session.access_token}`,
-                'X-File-Name': encodeURIComponent(file.name),
-              },
-              body: file,
-              signal: controller.signal,
-            });
-            break;
-          } catch (requestError) {
-            const retryable = requestError instanceof TypeError ||
-              (requestError instanceof DOMException && requestError.name === 'AbortError');
-            if (!retryable || retry === 1) throw requestError;
-          } finally {
-            window.clearTimeout(timeout);
+      let pendingQuizCreated = false;
+      let batchError = '';
+      let limitReached = false;
+      for (const [index, file] of files.entries()) {
+        setUploadProgress(`جاري رفع الملف ${index + 1} من ${files.length}...`);
+        if (file.size > 5 * 1024 * 1024) {
+          batchError ||= `الملف ${file.name} كبير جداً. الحد الأقصى 5 ميجابايت.`;
+          continue;
+        }
+        try {
+          let extractedText = '';
+          let response: Response | undefined;
+          for (let retry = 0; retry < 2; retry += 1) {
+            const controller = new AbortController();
+            const timeout = window.setTimeout(() => controller.abort(), 120_000);
+            try {
+              response = await fetch('/api/extract-pdf', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': file.type || 'application/octet-stream',
+                  Authorization: `Bearer ${sessionData.session.access_token}`,
+                  'X-File-Name': encodeURIComponent(file.name),
+                },
+                body: file,
+                signal: controller.signal,
+              });
+              break;
+            } catch (requestError) {
+              const retryable = requestError instanceof TypeError ||
+                (requestError instanceof DOMException && requestError.name === 'AbortError');
+              if (!retryable || retry === 1) throw requestError;
+            } finally {
+              window.clearTimeout(timeout);
+            }
           }
-        }
-        if (!response) throw new Error('تعذر الاتصال بالخادم. يرجى المحاولة مرة أخرى.');
-        const payload = await readApiJson(response) as { text?: string; error?: string; message?: string };
-        if (!response.ok) throw new Error(payload.error || payload.message || 'تعذر استخراج النص من الملف.');
-        extractedText = payload.text?.trim() ?? '';
-        if (!extractedText) throw new Error('No readable text in PDF');
-      } catch (error) {
-        console.error('PDF extraction error:', error);
-        if (getErrorMessage(error) === unreadablePdfTextError) throw error;
-        throw new Error(`فشل استخراج النص: ${getErrorMessage(error)}`);
-      }
-      assertReadablePdfText(extractedText);
+          if (!response) throw new Error('تعذر الاتصال بالخادم. يرجى المحاولة مرة أخرى.');
+          const payload = await readApiJson(response) as { text?: string; error?: string; message?: string };
+          if (!response.ok) throw new Error(payload.error || payload.message || 'تعذر استخراج النص من الملف.');
+          extractedText = payload.text?.trim() ?? '';
+          if (!extractedText) throw new Error('No readable text in PDF');
+          assertReadablePdfText(extractedText);
 
-      try {
-        const { data: insertedDocument, error: insertError } = await supabase
-          .from('documents')
-          .insert({
-            id: crypto.randomUUID(),
-            user_id: userId,
-            subject_id: targetSubjectId,
-            title: file.name,
-            extracted_text: extractedText,
-            created_at: new Date().toISOString(),
-          })
-          .select('id')
-          .single();
-        if (insertError) throw insertError;
-        if (!targetSubjectId) {
-          setDocuments((current) => [
-            { id: insertedDocument.id, title: file.name },
-            ...current.filter((document) => document.id !== insertedDocument.id),
-          ]);
+          const { data: insertedDocument, error: insertError } = await supabase
+            .from('documents')
+            .insert({
+              id: crypto.randomUUID(),
+              user_id: userId,
+              subject_id: targetSubjectId,
+              title: file.name,
+              extracted_text: extractedText,
+              created_at: new Date().toISOString(),
+            })
+            .select('id')
+            .single();
+          if (insertError) throw insertError;
+          if (!targetSubjectId) {
+            setDocuments((current) => [
+              { id: insertedDocument.id, title: file.name },
+              ...current.filter((document) => document.id !== insertedDocument.id),
+            ]);
+          }
+          if (!pendingQuizCreated) {
+            setStudyLanguage('');
+            setPendingQuiz({
+              from: `/map/${targetSubjectId ?? insertedDocument.id}`,
+              subjectId: insertedDocument.id,
+              document_id: insertedDocument.id,
+              lessonIndex: 0,
+              lessonId: makeLessonId(insertedDocument.id, 0),
+              lessonTitle: file.name,
+              initialAssessment: true,
+            });
+            setUploadTargetSubjectId(null);
+            pendingQuizCreated = true;
+          }
+        } catch (error) {
+          console.error(`Upload failed for ${file.name}:`, error);
+          const message = getErrorMessage(error);
+          if (message.includes('limit_reached')) {
+            window.alert('لقد وصلت للحد الأقصى لرفع الملفات اليوم (3 ملفات).');
+            limitReached = true;
+            break;
+          }
+          batchError ||= message === 'Failed to fetch'
+            ? `تعذر رفع ${file.name}. يرجى المحاولة مرة أخرى.`
+            : `${file.name}: ${message}`;
         }
-        setStudyLanguage('');
-        setPendingQuiz({
-          from: `/map/${targetSubjectId ?? insertedDocument.id}`,
-          subjectId: insertedDocument.id,
-          document_id: insertedDocument.id,
-          lessonIndex: 0,
-          lessonId: makeLessonId(insertedDocument.id, 0),
-          lessonTitle: file.name,
-          initialAssessment: true,
-        });
-        setUploadTargetSubjectId(null);
-      } catch (error) {
-        console.error('Supabase insert error:', error);
-        throw new Error(`فشل حفظ المنهج: ${getErrorMessage(error)}`);
+      }
+      if (batchError && !limitReached) {
+        window.alert(batchError);
+        setUploadError(batchError);
       }
     } catch (error) {
       console.error('Upload Error:', error);
       const message = getErrorMessage(error);
       const visibleError = message.includes('limit_reached')
-        ? 'لقد وصلت للحد الأقصى لرفع الملفات اليوم (3 ملفات). يرجى المحاولة غداً.'
+        ? 'لقد وصلت للحد الأقصى لرفع الملفات اليوم (3 ملفات).'
         : message.includes('الخادم مشغول حالياً')
           ? 'الخادم مشغول حالياً، يرجى المحاولة بعد قليل.'
           : message === unreadablePdfTextError
@@ -390,6 +407,7 @@ function LibraryScreen() {
       window.alert(visibleError);
       if (!message.includes('limit_reached')) setUploadError(visibleError);
     } finally {
+      setUploadProgress('');
       setUploading(false);
     }
   };
@@ -488,7 +506,7 @@ function LibraryScreen() {
       <div className="eyebrow">مساحة تعلّمك</div>
       <h1 className="page-title">مرحباً بك في خوارزم</h1>
       <p className="welcome-copy">اختر مادة وابدأ رحلة تعلّم جديدة.</p>
-      <input ref={fileInput} className="hidden-file-input" type="file" accept=".pdf,.docx,.png,.jpg,.jpeg" onChange={uploadPdf} />
+      <input ref={fileInput} className="hidden-file-input" type="file" accept=".pdf,.docx,.png,.jpg,.jpeg" multiple onChange={uploadPdf} />
       <section className={`subject-grid ${!loadingDocuments && documents.length === 0 ? 'empty' : ''}`} aria-label="المواد الدراسية">
         {loadingDocuments && <p className="library-status">جارٍ تحميل المواد...</p>}
         {documentsError && <p className="library-status error">{documentsError}</p>}
@@ -591,7 +609,7 @@ function LibraryScreen() {
     {uploading && <div className="fixed inset-0 z-[200] grid place-items-center bg-black/45 p-5" role="status" aria-live="polite">
       <div className="flex flex-col items-center gap-4 rounded-2xl bg-[#F5F1E7] px-7 py-6 text-center text-[#183D32] shadow-xl">
         <span className="h-10 w-10 animate-spin rounded-full border-4 border-[#D6A84F] border-t-transparent" aria-hidden="true" />
-        <p className="m-0 text-sm font-semibold">جاري رفع الملف وتحليل المحتوى... يرجى الانتظار (قد يستغرق دقيقة)</p>
+        <p className="m-0 text-sm font-semibold">{uploadProgress || 'جاري رفع الملف وتحليل المحتوى... يرجى الانتظار (قد يستغرق دقيقة)'}</p>
       </div>
     </div>}
   </main>;
