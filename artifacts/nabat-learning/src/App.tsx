@@ -280,6 +280,12 @@ function LibraryScreen() {
     const targetSubjectId = uploadTargetSubjectId;
     event.target.value = '';
     if (!files.length) return;
+    if (files.some((file) => !/\.pdf$/i.test(file.name))) {
+      const message = 'نوع الملف غير مدعوم. يرجى رفع ملفات PDF فقط.';
+      setUploadError(message);
+      window.alert(message);
+      return;
+    }
     setUploading(true);
     setUploadProgress(`جاري رفع الملف 1 من ${files.length}...`);
     setUploadError('');
@@ -510,7 +516,7 @@ function LibraryScreen() {
       <div className="eyebrow">مساحة تعلّمك</div>
       <h1 className="page-title">مرحباً بك في خوارزم</h1>
       <p className="welcome-copy">اختر مادة وابدأ رحلة تعلّم جديدة.</p>
-      <input ref={fileInput} className="hidden-file-input" type="file" accept=".pdf,.docx,.png,.jpg,.jpeg" multiple onChange={uploadPdf} />
+      <input ref={fileInput} className="hidden-file-input" type="file" accept=".pdf,application/pdf" multiple onChange={uploadPdf} />
       <section className={`subject-grid ${!loadingDocuments && documents.length === 0 ? 'empty' : ''}`} aria-label="المواد الدراسية">
         {loadingDocuments && <p className="library-status">جارٍ تحميل المواد...</p>}
         {documentsError && <p className="library-status error">{documentsError}</p>}
@@ -544,7 +550,7 @@ function LibraryScreen() {
         </button>
       </section>
       {uploadError && <p className="library-status error" role="alert">{uploadError}</p>}
-      <p className="text-red-500 text-xs">ملاحظات: الملفات المدعومة: PDF, Word, صور (PNG/JPG). الحجم الأقصى 5 ميجابايت.</p>
+      <p className="text-red-500 text-xs">ملاحظات: الملفات المدعومة: PDF فقط (نصي أو ممسوح ضوئياً). الحجم الأقصى 5 ميجابايت.</p>
       <p className="text-xs text-gray-500 text-center mt-4">ملاحظة: هذه نسخة تجريبية. هناك خلل في الصوت حالياً، ولم نتمكن من توليد فيديو حقيقي، ولكن تمت محاكاة الريلز باستخدام الصور والنصوص.</p>
       <p className="text-xs text-gray-500 text-center mt-4">ملاحظة: إذا تعذّر إنشاء الاختبار، يرجى إعادة المحاولة. إذا استمرت المشكلة، فقد يكون السبب عدم توافق صيغة الملف أو نوعه. يُرجى التأكد من أن الملف يستوفي شروط رفع الملفات المذكورة أعلاه، أو تجربة رفع ملف آخر متوافق.</p>
     </div>

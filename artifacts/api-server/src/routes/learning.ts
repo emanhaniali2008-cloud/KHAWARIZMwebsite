@@ -106,21 +106,6 @@ function getUploadedFileType(req: Request): { kind: "pdf" | "docx" | "image"; mi
   if (contentType === "application/pdf" || extension === "pdf") {
     return { kind: "pdf", mimeType: "application/pdf" };
   }
-  if (
-    contentType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-    extension === "docx"
-  ) {
-    return {
-      kind: "docx",
-      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    };
-  }
-  if (contentType === "image/png" || extension === "png") {
-    return { kind: "image", mimeType: "image/png" };
-  }
-  if (contentType === "image/jpeg" || ["jpg", "jpeg"].includes(extension ?? "")) {
-    return { kind: "image", mimeType: "image/jpeg" };
-  }
   return null;
 }
 
@@ -500,7 +485,7 @@ router.post(
     }
     const uploadedFile = getUploadedFileType(req);
     if (!uploadedFile) {
-      res.status(400).json({ error: "نوع الملف غير مدعوم." });
+      res.status(400).json({ error: "نوع الملف غير مدعوم. يرجى رفع ملف PDF فقط." });
       return;
     }
     if (uploadedFile.kind === "pdf" && (
