@@ -298,16 +298,6 @@ function LibraryScreen() {
       if (!authData.user) throw new Error('No signed-in user');
       const userId = authData.user.id;
 
-      const { count, error: quotaError } = await supabase
-        .from('documents')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId);
-      if (quotaError) throw quotaError;
-      if ((count ?? 0) >= 3) {
-        window.alert('لقد وصلت للحد الأقصى لرفع الملفات (3 ملفات). يرجى حذف ملف قديم أولاً.');
-        return;
-      }
-
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       if (sessionError) throw sessionError;
       if (!sessionData.session) throw new Error('يرجى تسجيل الدخول مجدداً.');
@@ -388,11 +378,15 @@ function LibraryScreen() {
     } catch (error) {
       console.error('Upload Error:', error);
       const message = getErrorMessage(error);
-      setUploadError(
-        message === unreadablePdfTextError
-          ? unreadablePdfTextError
-          : 'تعذر رفع الملف. قد يكون الملف كبيراً جداً أو الخادم مشغولاً. يرجى المحاولة مرة أخرى.',
-      );
+      if (message.includes('limit_reached')) {
+        window.alert('لقد وصلت للحد الأقصى لرفع الملفات اليوم (3 ملفات). يرجى المحاولة غداً.');
+      } else {
+        setUploadError(
+          message === unreadablePdfTextError
+            ? unreadablePdfTextError
+            : 'تعذر رفع الملف. قد يكون الملف كبيراً جداً أو الخادم مشغولاً. يرجى المحاولة مرة أخرى.',
+        );
+      }
     } finally {
       setUploading(false);
     }

@@ -67,6 +67,13 @@ async function hasValidUser(req: Request): Promise<boolean> {
   return !error && Boolean(data.user);
 }
 
+async function getAuthenticatedUser(req: Request): Promise<{ userId: string; token: string } | null> {
+  const token = req.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token || !authClient) return null;
+  const { data, error } = await authClient.auth.getUser(token);
+  return !error && data.user ? { userId: data.user.id, token } : null;
+}
+
 function makeGeminiClient(timeoutMs = 35_000): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
   return apiKey ? new GoogleGenAI({
@@ -147,6 +154,60 @@ async function extractPdfText(buffer: Buffer): Promise<string> {
   }
 }
 
+const DAILY_UPLOAD_LIMIT = 3;
+const DAILY_UPLOAD_LIMIT_MESSAGE = "لقد وصلت للحد الأقصى لرفع الملفات اليوم (3 ملفات). يرجى المحاولة غداً.";
+type UploadUsageClient = ReturnType<typeof createClient<any>>;
+
+async function updateDailyUploadUsage(
+  userClient: UploadUsageClient,
+  userId: string,
+  today: string,
+  consume: boolean,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const { data: usage, error: readError } = await userClient
+      .from("user_usage")
+      .select("uploads_today,last_reset_date")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (readError) throw readError;
+
+    if (!usage) {
+      const { error: insertError } = await userClient.from("user_usage").insert({
+        user_id: userId,
+        last_reset_date: today,
+        uploads_today: consume ? 1 : 0,
+      });
+      if (insertError?.code === "23505") continue;
+      if (insertError) throw insertError;
+      return true;
+    }
+
+    const alreadyToday = usage.last_reset_date === today;
+    const currentCount = alreadyToday ? Number(usage.uploads_today ?? 0) : 0;
+    if (consume && currentCount >= DAILY_UPLOAD_LIMIT) return false;
+    if (!consume && alreadyToday) return currentCount < DAILY_UPLOAD_LIMIT;
+
+    const nextCount = consume ? currentCount + 1 : 0;
+    let updateQuery = userClient
+      .from("user_usage")
+      .update({ last_reset_date: today, uploads_today: nextCount })
+      .eq("user_id", userId);
+    updateQuery = usage.uploads_today == null
+      ? updateQuery.is("uploads_today", null)
+      : updateQuery.eq("uploads_today", usage.uploads_today);
+    updateQuery = usage.last_reset_date == null
+      ? updateQuery.is("last_reset_date", null)
+      : updateQuery.eq("last_reset_date", usage.last_reset_date);
+    const { data: updated, error: updateError } = await updateQuery
+      .select("user_id")
+      .maybeSingle();
+    if (updateError) throw updateError;
+    if (updated) return true;
+  }
+  throw new Error("تعذر تحديث حد الرفع اليومي.");
+}
+
 async function generateJson(
   prompt: string,
   models: readonly string[] = GEMINI_MODELS,
@@ -182,7 +243,8 @@ router.post(
   "/extract-pdf",
   express.raw({ type: "*/*", limit: "5mb" }),
   async (req, res): Promise<void> => {
-    if (!await hasValidUser(req)) {
+    const authenticatedUser = await getAuthenticatedUser(req);
+    if (!authenticatedUser || !supabaseUrl || !supabaseAnonKey) {
       res.status(401).json({ error: "تسجيل الدخول مطلوب." });
       return;
     }
@@ -201,7 +263,17 @@ router.post(
       res.status(400).json({ error: "الملف المرفوع ليس ملف PDF صالحاً." });
       return;
     }
+    const userClient = createClient<any>(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { headers: { Authorization: `Bearer ${authenticatedUser.token}` } },
+    });
     try {
+      const today = new Date().toISOString().slice(0, 10);
+      const canUpload = await updateDailyUploadUsage(userClient, authenticatedUser.userId, today, false);
+      if (!canUpload) {
+        res.status(429).json({ error: "limit_reached", message: DAILY_UPLOAD_LIMIT_MESSAGE });
+        return;
+      }
       let extractedText = "";
       if (uploadedFile.kind === "docx") {
         const result = await mammoth.extractRawText({ buffer: req.body });
@@ -228,6 +300,11 @@ router.post(
       }
       if (!extractedText.trim()) {
         throw new Error("تعذر استخراج النص. يرجى التأكد من وضوح الملف.");
+      }
+      const uploadCounted = await updateDailyUploadUsage(userClient, authenticatedUser.userId, today, true);
+      if (!uploadCounted) {
+        res.status(429).json({ error: "limit_reached", message: DAILY_UPLOAD_LIMIT_MESSAGE });
+        return;
       }
       res.json(ExtractPdfResponse.parse({ text: extractedText }));
     } catch (error) {
