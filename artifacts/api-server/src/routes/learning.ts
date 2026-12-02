@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
+import { createHash } from "node:crypto";
 import express, { Router, type IRouter, type Request } from "express";
 import mammoth from "mammoth";
 import { PDFParse } from "pdf-parse";
@@ -188,6 +189,146 @@ async function callGeminiWithFallback(
   throw new GeminiFallbackError();
 }
 
+class DailyUploadLimitError extends Error {}
+
+const imageModelAvailability = new Map<string, { available: boolean; expiresAt: number }>();
+const imageModelCooldowns = new Map<string, number>();
+const imageOcrInFlight = new Map<string, Promise<string>>();
+const imageOcrResults = new Map<string, { text: string; expiresAt: number }>();
+const IMAGE_OCR_RESULT_TTL_MS = 15 * 60_000;
+const IMAGE_OCR_RESULT_LIMIT = 64;
+
+function geminiErrorDetails(error: unknown): { status: number; message: string } {
+  const apiError = error as {
+    status?: unknown;
+    code?: unknown;
+    response?: { status?: unknown };
+    message?: unknown;
+  };
+  return {
+    status: Number(apiError?.status ?? apiError?.response?.status),
+    message: `${String(apiError?.message ?? error)} ${String(apiError?.status ?? "")} ${String(apiError?.code ?? "")}`,
+  };
+}
+
+function imageModelCooldownMs(error: unknown, timedOut = false): number {
+  const { status, message } = geminiErrorDetails(error);
+  if (status === 429 || /RESOURCE_EXHAUSTED/i.test(message)) {
+    if (/RESOURCE_EXHAUSTED|daily|per day|quota.{0,30}(exceed|exhaust)|exhaust.{0,30}quota/i.test(message)) {
+      const now = new Date();
+      return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime();
+    }
+    return 5 * 60_000;
+  }
+  if (status === 404 || /NOT_FOUND|model.{0,20}not found/i.test(message)) return 60 * 60_000;
+  return timedOut || status === 504 ? 30_000 : status === 503 ? 60_000 : 15_000;
+}
+
+async function isImageOcrModelAvailable(ai: GoogleGenAI, model: string): Promise<boolean> {
+  const now = Date.now();
+  const cooldownUntil = imageModelCooldowns.get(model) ?? 0;
+  if (cooldownUntil > now) return false;
+  if (cooldownUntil) imageModelCooldowns.delete(model);
+
+  const cached = imageModelAvailability.get(model);
+  if (cached && cached.expiresAt > now) return cached.available;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5_000);
+  try {
+    const modelInfo = await ai.models.get({ model, config: { abortSignal: controller.signal } });
+    const supportedActions = modelInfo.supportedActions;
+    const available = !supportedActions?.length || supportedActions.includes("generateContent");
+    imageModelAvailability.set(model, { available, expiresAt: now + 5 * 60_000 });
+    return available;
+  } catch (error) {
+    const { status, message } = geminiErrorDetails(error);
+    if (status === 401 || status === 403) throw error;
+    imageModelCooldowns.set(model, now + imageModelCooldownMs(error, controller.signal.aborted));
+    if (status === 404 || /NOT_FOUND|model.{0,20}not found/i.test(message)) {
+      imageModelAvailability.set(model, { available: false, expiresAt: now + 60 * 60_000 });
+    }
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function callImageOcrWithFallback(buffer: Buffer, mimeType: string, prompt: string): Promise<string> {
+  const ai = makeGeminiClient(30_000);
+  if (!ai) throw new Error("Gemini API key is not configured on the server.");
+  let failedAttempts = 0;
+
+  for (const model of FREE_GEMINI_FALLBACK_MODELS) {
+    if ((imageModelCooldowns.get(model) ?? 0) > Date.now()) continue;
+    if (failedAttempts) await new Promise((resolve) => setTimeout(resolve, Math.min(250 * 2 ** (failedAttempts - 1), 1_000)));
+    if (!await isImageOcrModelAvailable(ai, model)) {
+      failedAttempts += 1;
+      continue;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [{
+          role: "user",
+          parts: [
+            { text: prompt },
+            { inlineData: { mimeType, data: buffer.toString("base64") } },
+          ],
+        }],
+        config: { maxOutputTokens: 8192, abortSignal: controller.signal },
+      });
+      const text = response.text?.trim();
+      if (text) return text;
+      throw new Error("Gemini returned an empty response.");
+    } catch (error) {
+      const { status, message } = geminiErrorDetails(error);
+      const retryable = [404, 429, 503, 504].includes(status) ||
+        controller.signal.aborted ||
+        error instanceof TypeError ||
+        /UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED|timed?\s*out|timeout|fetch failed|temporar|empty response/i.test(message);
+      if (!retryable) throw error;
+      imageModelCooldowns.set(model, Date.now() + imageModelCooldownMs(error, controller.signal.aborted));
+      if (status === 404 || /NOT_FOUND|model.{0,20}not found/i.test(message)) {
+        imageModelAvailability.set(model, { available: false, expiresAt: Date.now() + 60 * 60_000 });
+      }
+      failedAttempts += 1;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  throw new GeminiFallbackError();
+}
+
+async function runImageOcrOnce(key: string, process: () => Promise<string>): Promise<string> {
+  const now = Date.now();
+  for (const [cachedKey, result] of imageOcrResults) {
+    if (result.expiresAt <= now) imageOcrResults.delete(cachedKey);
+  }
+  const cached = imageOcrResults.get(key);
+  if (cached) return cached.text;
+  const inFlight = imageOcrInFlight.get(key);
+  if (inFlight) return inFlight;
+
+  const task = Promise.resolve().then(process);
+  imageOcrInFlight.set(key, task);
+  try {
+    const text = await task;
+    imageOcrResults.set(key, { text, expiresAt: Date.now() + IMAGE_OCR_RESULT_TTL_MS });
+    while (imageOcrResults.size > IMAGE_OCR_RESULT_LIMIT) {
+      const oldestKey = imageOcrResults.keys().next().value;
+      if (oldestKey === undefined) break;
+      imageOcrResults.delete(oldestKey);
+    }
+    return text;
+  } finally {
+    if (imageOcrInFlight.get(key) === task) imageOcrInFlight.delete(key);
+  }
+}
+
 async function extractPdfText(buffer: Buffer): Promise<string> {
   let parser: PDFParse | undefined;
   try {
@@ -319,6 +460,32 @@ router.post(
     });
     try {
       const today = new Date().toISOString().slice(0, 10);
+      if (uploadedFile.kind === "image") {
+        const requestId = req.get("x-image-request-id") ?? "";
+        const imageHash = createHash("sha256").update(req.body).digest("hex");
+        const idempotencyKey = /^[\da-f-]{36}$/i.test(requestId)
+          ? `${authenticatedUser.userId}:${requestId}:${imageHash}`
+          : "";
+        const processImage = async (): Promise<string> => {
+          const canUpload = await updateDailyUploadUsage(userClient, authenticatedUser.userId, today, false);
+          if (!canUpload) throw new DailyUploadLimitError();
+          const text = await callImageOcrWithFallback(
+            req.body,
+            uploadedFile.mimeType,
+            "Extract all text from this image accurately. Return ONLY text.",
+          );
+          if (!text.trim()) throw new Error("تعذر استخراج النص. يرجى التأكد من وضوح الصورة.");
+          const uploadCounted = await updateDailyUploadUsage(userClient, authenticatedUser.userId, today, true);
+          if (!uploadCounted) throw new DailyUploadLimitError();
+          return text;
+        };
+        const extractedText = idempotencyKey
+          ? await runImageOcrOnce(idempotencyKey, processImage)
+          : await processImage();
+        res.json(ExtractPdfResponse.parse({ text: extractedText }));
+        return;
+      }
+
       const canUpload = await updateDailyUploadUsage(userClient, authenticatedUser.userId, today, false);
       if (!canUpload) {
         res.status(429).json({ error: "limit_reached", message: DAILY_UPLOAD_LIMIT_MESSAGE });
@@ -328,12 +495,6 @@ router.post(
       if (uploadedFile.kind === "docx") {
         const result = await mammoth.extractRawText({ buffer: req.body });
         extractedText = result.value.trim();
-      } else if (uploadedFile.kind === "image") {
-        extractedText = await callGeminiWithFallback(
-          "Extract all text from this image accurately. Return ONLY text.",
-          true,
-          { image: { buffer: req.body, mimeType: uploadedFile.mimeType } },
-        );
       } else {
         try {
           extractedText = await extractPdfText(req.body);
@@ -360,6 +521,10 @@ router.post(
     } catch (error) {
       req.log.error({ err: error, fileType: uploadedFile.kind }, "Uploaded file text extraction failed");
       const message = publicErrorMessage(error);
+      if (error instanceof DailyUploadLimitError) {
+        res.status(429).json({ error: "limit_reached", message: DAILY_UPLOAD_LIMIT_MESSAGE });
+        return;
+      }
       if (error instanceof GeminiFallbackError) {
         res.status(503).json({ error: GEMINI_BUSY_MESSAGE });
         return;

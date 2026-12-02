@@ -309,6 +309,9 @@ function LibraryScreen() {
           batchError ||= `الملف ${file.name} كبير جداً. الحد الأقصى 5 ميجابايت.`;
           continue;
         }
+        const imageRequestId = file.type.startsWith('image/') || /\.(png|jpe?g)$/i.test(file.name)
+          ? crypto.randomUUID()
+          : null;
         try {
           let extractedText = '';
           let response: Response | undefined;
@@ -322,6 +325,7 @@ function LibraryScreen() {
                   'Content-Type': file.type || 'application/octet-stream',
                   Authorization: `Bearer ${sessionData.session.access_token}`,
                   'X-File-Name': encodeURIComponent(file.name),
+                  ...(imageRequestId ? { 'X-Image-Request-Id': imageRequestId } : {}),
                 },
                 body: file,
                 signal: controller.signal,
