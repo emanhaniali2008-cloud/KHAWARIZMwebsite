@@ -2019,10 +2019,25 @@ function WhiteboardScreen() {
         <div className="absolute inset-0 z-[3] overflow-y-auto p-3" style={{ pointerEvents: 'none' }}>
           <div className="whiteboard-list mt-0" style={{ pointerEvents: 'none' }}>
             {notes.map((note, index) => <article className="whiteboard-note-card" key={note.id} style={{
-              backgroundColor: `${noteColors[note.color]}e8`, backdropFilter: 'blur(4px)', pointerEvents: 'auto',
+              backgroundColor: `${noteColors[note.color]}e8`, backdropFilter: 'blur(4px)', pointerEvents: 'auto', position: 'relative',
             }}>
+          <button
+            type="button"
+            aria-label={`حذف الملاحظة ${index + 1}`}
+            className="rounded-full bg-red-100 p-2 text-red-500"
+            style={{ position: 'absolute', top: 8, right: 8, minWidth: 36, minHeight: 36, display: 'grid', placeItems: 'center', zIndex: 4 }}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (window.confirm('هل أنت متأكد من حذف هذه الملاحظة؟')) {
+                persistNotes(notes.filter((item) => item.id !== note.id));
+              }
+            }}
+          >
+            <Trash2 size={16} />
+          </button>
           <textarea
             className="whiteboard-notes"
+            style={{ paddingTop: 40 }}
             value={note.text}
             disabled={!note.editing}
             onChange={(event) => setNotes((current) => current.map((item) => item.id === note.id ? { ...item, text: event.target.value } : item))}
