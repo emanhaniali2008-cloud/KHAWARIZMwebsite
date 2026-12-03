@@ -1871,9 +1871,16 @@ function WhiteboardScreen() {
   const [openPaletteNoteId, setOpenPaletteNoteId] = useState<string | null>(null);
   const [drawingColor, setDrawingColor] = useState('#173F35');
   const [tool, setTool] = useState<'pen' | 'eraser' | 'highlighter' | 'text'>('pen');
+  const [colorPickerTool, setColorPickerTool] = useState<'pen' | 'highlighter' | null>(null);
+  const [canvasTextInput, setCanvasTextInput] = useState<{ x: number; y: number; text: string } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasTextInputRef = useRef<HTMLInputElement>(null);
+  const textCommitRef = useRef(false);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
+  const colorPressTimerRef = useRef<number | null>(null);
+  const colorPressTriggeredRef = useRef(false);
+  const colorPressToolRef = useRef<'pen' | 'highlighter' | null>(null);
 
   useEffect(() => {
     try {
@@ -1997,6 +2004,8 @@ function WhiteboardScreen() {
     if (!context) return;
     context.globalCompositeOperation = 'source-over';
     context.globalAlpha = 1;
+    context.strokeStyle = drawingColor;
+    context.fillStyle = drawingColor;
   };
   const chooseTool = (nextTool: 'pen' | 'eraser' | 'highlighter' | 'text') => {
     resetCanvasContext();
@@ -2004,9 +2013,60 @@ function WhiteboardScreen() {
   };
   const chooseDrawingColor = (color: string) => {
     resetCanvasContext();
+    const context = canvasRef.current?.getContext('2d');
+    if (context) {
+      context.strokeStyle = color;
+      context.fillStyle = color;
+      context.globalCompositeOperation = 'source-over';
+      context.globalAlpha = 1.0;
+    }
     setDrawingColor(color);
     setTool('pen');
   };
+  const startColorPress = (nextTool: 'pen' | 'highlighter') => {
+    if (colorPressTimerRef.current !== null) window.clearTimeout(colorPressTimerRef.current);
+    colorPressTriggeredRef.current = false;
+    colorPressToolRef.current = nextTool;
+    colorPressTimerRef.current = window.setTimeout(() => {
+      colorPressTimerRef.current = null;
+      colorPressTriggeredRef.current = true;
+      setColorPickerTool(nextTool);
+    }, 500);
+  };
+  const endColorPress = (nextTool: 'pen' | 'highlighter') => {
+    if (colorPressToolRef.current !== nextTool) return;
+    if (colorPressTimerRef.current !== null) window.clearTimeout(colorPressTimerRef.current);
+    colorPressTimerRef.current = null;
+    if (!colorPressTriggeredRef.current) chooseTool(nextTool);
+    colorPressToolRef.current = null;
+  };
+  const cancelColorPress = (nextTool: 'pen' | 'highlighter') => {
+    if (colorPressToolRef.current !== nextTool) return;
+    if (colorPressTimerRef.current !== null) window.clearTimeout(colorPressTimerRef.current);
+    colorPressTimerRef.current = null;
+    colorPressToolRef.current = null;
+  };
+  const choosePickerColor = (color: string) => {
+    const targetTool = colorPickerTool ?? 'pen';
+    resetCanvasContext();
+    const context = canvasRef.current?.getContext('2d');
+    if (context) {
+      context.strokeStyle = color;
+      context.fillStyle = color;
+      context.globalCompositeOperation = 'source-over';
+      context.globalAlpha = 1.0;
+    }
+    setDrawingColor(color);
+    setTool(targetTool);
+    setColorPickerTool(null);
+  };
+  const isCanvasTextInputVisible = canvasTextInput !== null;
+  useEffect(() => {
+    if (isCanvasTextInputVisible) canvasTextInputRef.current?.focus();
+  }, [isCanvasTextInputVisible]);
+  useEffect(() => () => {
+    if (colorPressTimerRef.current !== null) window.clearTimeout(colorPressTimerRef.current);
+  }, []);
   const getPoint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -2018,16 +2078,8 @@ function WhiteboardScreen() {
     if (!context) return;
     const point = getPoint(event);
     if (tool === 'text') {
-      const text = window.prompt('اكتب النص هنا:');
-      if (text) {
-        context.globalCompositeOperation = 'source-over';
-        context.globalAlpha = 1.0;
-        context.fillStyle = drawingColor;
-        context.font = '20px Cairo, sans-serif';
-        context.fillText(text, point.x, point.y);
-      }
-      context.globalCompositeOperation = 'source-over';
-      context.globalAlpha = 1.0;
+      textCommitRef.current = false;
+      setCanvasTextInput({ ...point, text: '' });
       return;
     }
     isDrawingRef.current = true;
@@ -2036,10 +2088,24 @@ function WhiteboardScreen() {
     context.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
     context.globalAlpha = tool === 'highlighter' ? 0.4 : 1.0;
     context.lineWidth = tool === 'eraser' ? 20 : tool === 'highlighter' ? 25 : 3;
-    context.fillStyle = tool === 'highlighter' ? '#D6A84F' : drawingColor;
+    context.fillStyle = drawingColor;
     context.beginPath();
     context.arc(point.x, point.y, tool === 'eraser' ? 10 : tool === 'highlighter' ? 12.5 : 1.5, 0, Math.PI * 2);
     context.fill();
+  };
+  const commitCanvasText = () => {
+    if (!canvasTextInput || textCommitRef.current) return;
+    textCommitRef.current = true;
+    const context = canvasRef.current?.getContext('2d');
+    if (context && canvasTextInput.text.trim()) {
+      context.globalCompositeOperation = 'source-over';
+      context.globalAlpha = 1.0;
+      context.fillStyle = drawingColor;
+      context.font = '20px Cairo, sans-serif';
+      context.fillText(canvasTextInput.text, canvasTextInput.x, canvasTextInput.y);
+    }
+    resetCanvasContext();
+    setCanvasTextInput(null);
   };
   const continueDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!isDrawingRef.current || !lastPointRef.current) return;
@@ -2049,7 +2115,7 @@ function WhiteboardScreen() {
     const point = getPoint(event);
     context.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
     context.globalAlpha = tool === 'highlighter' ? 0.4 : 1.0;
-    context.strokeStyle = tool === 'highlighter' ? '#D6A84F' : drawingColor;
+    context.strokeStyle = drawingColor;
     context.lineWidth = tool === 'eraser' ? 20 : tool === 'highlighter' ? 25 : 3;
     context.lineCap = 'round';
     context.lineJoin = 'round';
@@ -2073,6 +2139,7 @@ function WhiteboardScreen() {
     context.clearRect(0, 0, canvas.width / ratio, canvas.height / ratio);
   };
   const palette = ['#173F35', '#D6A84F', '#789477', '#000000'];
+  const pickerColors = ['#173F35', '#D6A84F', '#789477', '#000000', '#4F86C6', '#C45A78', '#8B5E9E', '#E07A3F'];
   const canvasNoteColor = notes.find((note) => note.id === editingNoteId)?.color ?? draftNoteColor;
 
   if (viewMode === 'canvas') return <main className="screen" dir="rtl" style={{ height: '100dvh', minHeight: '100dvh', paddingBottom: 0, overflow: 'hidden' }}>
@@ -2101,6 +2168,27 @@ function WhiteboardScreen() {
         onPointerUp={finishDrawing}
         onPointerCancel={finishDrawing}
       />
+      {canvasTextInput && <input
+        ref={canvasTextInputRef}
+        type="text"
+        autoFocus
+        value={canvasTextInput.text}
+        onChange={(event) => setCanvasTextInput((current) => current ? { ...current, text: event.target.value } : current)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commitCanvasText();
+          }
+        }}
+        onBlur={commitCanvasText}
+        aria-label="النص المراد إضافته إلى الرسم"
+        placeholder="اكتب النص ثم اضغط Enter"
+        style={{
+          position: 'absolute', zIndex: 4, left: 12, right: 62, bottom: 12, width: 'auto',
+          padding: '12px 14px', border: '1px solid rgba(214,168,79,.8)', borderRadius: 14,
+          background: '#fffdf8', color: '#173F35', boxShadow: '0 6px 20px rgba(23,63,53,.18)',
+        }}
+      />}
       <div
         role="toolbar"
         aria-label="أدوات الرسم"
@@ -2110,9 +2198,33 @@ function WhiteboardScreen() {
           borderRadius: 24, background: 'rgba(255,253,248,.94)', boxShadow: '0 8px 26px rgba(23,63,53,.18)',
         }}
       >
-        <button type="button" aria-label="قلم" aria-pressed={tool === 'pen'} onClick={() => chooseTool('pen')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'pen' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Pencil size={18} /></button>
-        <button type="button" aria-label="ممحاة" aria-pressed={tool === 'eraser'} onClick={() => chooseTool('eraser')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'eraser' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Eraser size={18} /></button>
-        <button type="button" aria-label="قلم تمييز" aria-pressed={tool === 'highlighter'} onClick={() => chooseTool('highlighter')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'highlighter' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Highlighter size={18} /></button>
+        <button
+          type="button" aria-label="قلم" aria-pressed={tool === 'pen'}
+          onMouseDown={(event) => { event.preventDefault(); startColorPress('pen'); }}
+          onMouseUp={() => endColorPress('pen')}
+          onMouseLeave={() => cancelColorPress('pen')}
+          onTouchStart={(event) => { event.preventDefault(); startColorPress('pen'); }}
+          onTouchEnd={() => endColorPress('pen')}
+          onTouchCancel={() => cancelColorPress('pen')}
+          onClick={(event) => { if (event.detail === 0) chooseTool('pen'); }}
+          style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'pen' ? '#D6A84F' : 'transparent', color: '#173F35' }}
+        ><Pencil size={18} /></button>
+        <button
+          type="button" aria-label="ممحاة" aria-pressed={tool === 'eraser'}
+          onClick={() => chooseTool('eraser')}
+          style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'eraser' ? '#D6A84F' : 'transparent', color: '#173F35' }}
+        ><Eraser size={18} /></button>
+        <button
+          type="button" aria-label="قلم تمييز" aria-pressed={tool === 'highlighter'}
+          onMouseDown={(event) => { event.preventDefault(); startColorPress('highlighter'); }}
+          onMouseUp={() => endColorPress('highlighter')}
+          onMouseLeave={() => cancelColorPress('highlighter')}
+          onTouchStart={(event) => { event.preventDefault(); startColorPress('highlighter'); }}
+          onTouchEnd={() => endColorPress('highlighter')}
+          onTouchCancel={() => cancelColorPress('highlighter')}
+          onClick={(event) => { if (event.detail === 0) chooseTool('highlighter'); }}
+          style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'highlighter' ? '#D6A84F' : 'transparent', color: '#173F35' }}
+        ><Highlighter size={18} /></button>
         <button type="button" aria-label="أداة النص" aria-pressed={tool === 'text'} onClick={() => chooseTool('text')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'text' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Type size={18} /></button>
         <div style={{ width: 30, height: 1, background: 'rgba(23,63,53,.15)', margin: '2px 0' }} />
         {palette.map((color) => <button
@@ -2126,6 +2238,39 @@ function WhiteboardScreen() {
         <div style={{ width: 30, height: 1, background: 'rgba(23,63,53,.15)', margin: '2px 0' }} />
         <button type="button" aria-label="مسح الرسم" onClick={clearCanvas} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: '#fae9e6', color: '#c24136' }}><Trash2 size={18} /></button>
       </div>
+      {colorPickerTool && <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={colorPickerTool === 'pen' ? 'ألوان القلم' : 'ألوان قلم التمييز'}
+        style={{
+          position: 'fixed', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center',
+          padding: 20, background: 'rgba(23,63,53,.28)',
+        }}
+        onClick={() => setColorPickerTool(null)}
+      >
+        <div
+          onClick={(event) => event.stopPropagation()}
+          style={{ width: 'min(320px, 100%)', padding: 20, borderRadius: 24, background: '#F5F0E6', boxShadow: '0 20px 50px rgba(23,63,53,.24)' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18, color: '#173F35', fontWeight: 700 }}>
+            <span>{colorPickerTool === 'pen' ? 'اختر لون القلم' : 'اختر لون التمييز'}</span>
+            <button type="button" aria-label="إغلاق لوحة الألوان" onClick={() => setColorPickerTool(null)} style={{ display: 'grid', placeItems: 'center', width: 34, height: 34, border: 0, borderRadius: '50%', background: '#fffdf8', color: '#173F35' }}><X size={17} /></button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
+            {pickerColors.map((color) => <button
+              key={color}
+              type="button"
+              aria-label={`اختيار اللون ${color}`}
+              aria-pressed={drawingColor === color}
+              onClick={() => choosePickerColor(color)}
+              style={{
+                width: 42, height: 42, justifySelf: 'center', border: '2px solid #fffdf8',
+                borderRadius: '50%', background: color, outline: drawingColor === color ? '3px solid #D6A84F' : 'none',
+              }}
+            />)}
+          </div>
+        </div>
+      </div>}
     </section>
   </main>;
 
