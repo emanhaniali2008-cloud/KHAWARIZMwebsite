@@ -2103,7 +2103,6 @@ function WhiteboardScreen() {
         text: current?.text ?? '',
         text_elements: textElements,
         created_at: new Date(createdAt).toISOString(),
-        color: current?.color ?? draftNoteColor,
       }, { onConflict: 'id' });
       if (saveError) throw saveError;
       const saved: StickyNote = {
