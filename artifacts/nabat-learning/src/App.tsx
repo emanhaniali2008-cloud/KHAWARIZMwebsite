@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Poi
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library,
-  MessageSquare, MoreHorizontal, Pencil, Plus, Send, Sparkles, User,
+  MessageSquare, MoreHorizontal, Palette, Pencil, Plus, Send, Sparkles, User,
   Lock, Trash2, Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
@@ -1853,11 +1853,22 @@ function TutorScreen() {
 }
 
 function WhiteboardScreen() {
-  type StickyNote = { id: string; drawing: string | null; text: string; createdAt: number };
+  type StickyNoteColor = '#FFF9C4' | '#FFD1DC' | '#B3E5FC' | '#C8E6C9' | '#E1BEE7';
+  type StickyNote = { id: string; drawing: string | null; text: string; createdAt: number; color: StickyNoteColor };
+  const notePalette: { color: StickyNoteColor; label: string }[] = [
+    { color: '#FFF9C4', label: 'أصفر باستيل' },
+    { color: '#FFD1DC', label: 'وردي باستيل' },
+    { color: '#B3E5FC', label: 'أزرق باستيل' },
+    { color: '#C8E6C9', label: 'أخضر باستيل' },
+    { color: '#E1BEE7', label: 'بنفسجي باستيل' },
+  ];
+  const defaultNoteColor: StickyNoteColor = '#FFF9C4';
   const notesStorageKey = 'learning-whiteboard-notes';
   const [notes, setNotes] = useState<StickyNote[]>([]);
   const [viewMode, setViewMode] = useState<'list' | 'canvas'>('list');
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [draftNoteColor, setDraftNoteColor] = useState<StickyNoteColor>(defaultNoteColor);
+  const [openPaletteNoteId, setOpenPaletteNoteId] = useState<string | null>(null);
   const [drawingColor, setDrawingColor] = useState('#173F35');
   const [tool, setTool] = useState<'pen' | 'eraser'>('pen');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1871,20 +1882,22 @@ function WhiteboardScreen() {
       const oldNotes = Array.isArray(parsed) ? parsed as WhiteboardNote[] : [];
       const restored: StickyNote[] = oldNotes.flatMap((note) => {
         if (!note || typeof note.id !== 'string') return [];
-        const data = note as WhiteboardNote & { drawing?: unknown; image?: unknown; createdAt?: unknown };
+        const data = note as unknown as Record<string, unknown>;
+        const validColor = notePalette.find((option) => option.color === data.color)?.color ?? defaultNoteColor;
         return [{
-          id: data.id,
+          id: note.id,
           drawing: typeof data.drawing === 'string' ? data.drawing : typeof data.image === 'string' ? data.image : null,
           text: typeof data.text === 'string' ? data.text : '',
           createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
+          color: validColor,
         }];
       });
       if (typeof parsed === 'string' && parsed.trim()) {
-        restored.push({ id: 'legacy-note', drawing: null, text: parsed, createdAt: Date.now() });
+        restored.push({ id: 'legacy-note', drawing: null, text: parsed, createdAt: Date.now(), color: defaultNoteColor });
       }
       const previousDrawing = localStorage.getItem('learning-whiteboard-drawing');
       if (previousDrawing && !restored.some((note) => note.drawing === previousDrawing)) {
-        restored.unshift({ id: 'previous-canvas', drawing: previousDrawing, text: '', createdAt: Date.now() });
+        restored.unshift({ id: 'previous-canvas', drawing: previousDrawing, text: '', createdAt: Date.now(), color: defaultNoteColor });
       }
       setNotes(restored);
       if (restored.length) localStorage.setItem(notesStorageKey, JSON.stringify(restored));
@@ -1935,10 +1948,12 @@ function WhiteboardScreen() {
 
   const openNewNote = () => {
     setEditingNoteId(crypto.randomUUID());
+    setDraftNoteColor(defaultNoteColor);
     setViewMode('canvas');
   };
   const openNote = (id: string) => {
     setEditingNoteId(id);
+    setDraftNoteColor(notes.find((note) => note.id === id)?.color ?? defaultNoteColor);
     setViewMode('canvas');
   };
   const returnToList = () => {
@@ -1955,6 +1970,7 @@ function WhiteboardScreen() {
       const current = notes.find((note) => note.id === editingNoteId);
       const saved: StickyNote = {
         id: editingNoteId, drawing, text: current?.text ?? '', createdAt: current?.createdAt ?? Date.now(),
+        color: current?.color ?? draftNoteColor,
       };
       persistNotes(current
         ? notes.map((note) => note.id === editingNoteId ? saved : note)
@@ -1970,6 +1986,11 @@ function WhiteboardScreen() {
     if (window.confirm('هل أنت متأكد من الحذف؟')) {
       persistNotes(notes.filter((note) => note.id !== id));
     }
+  };
+  const updateNoteColor = (event: React.MouseEvent, id: string, color: StickyNoteColor) => {
+    event.stopPropagation();
+    persistNotes(notes.map((note) => note.id === id ? { ...note, color } : note));
+    setOpenPaletteNoteId(null);
   };
   const getPoint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -2020,6 +2041,7 @@ function WhiteboardScreen() {
     context.clearRect(0, 0, canvas.width / ratio, canvas.height / ratio);
   };
   const palette = ['#173F35', '#D6A84F', '#789477', '#000000'];
+  const canvasNoteColor = notes.find((note) => note.id === editingNoteId)?.color ?? draftNoteColor;
 
   if (viewMode === 'canvas') return <main className="screen" dir="rtl" style={{ height: '100dvh', minHeight: '100dvh', paddingBottom: 0, overflow: 'hidden' }}>
     <div style={{ position: 'absolute', zIndex: 5, top: 'max(14px, env(safe-area-inset-top))', left: 16, right: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -2034,7 +2056,7 @@ function WhiteboardScreen() {
       className="absolute overflow-hidden rounded-3xl"
       aria-label="مساحة الرسم"
       style={{
-        inset: '70px 14px 14px', background: '#F5F0E6', border: '1px solid rgba(120,148,119,.35)',
+        inset: '70px 14px 14px', background: canvasNoteColor, border: '1px solid rgba(120,148,119,.35)',
         boxShadow: '0 22px 55px rgba(23,63,53,.22)',
       }}
     >
@@ -2094,9 +2116,9 @@ function WhiteboardScreen() {
                 openNote(note.id);
               }
             }}
-            className="relative cursor-pointer overflow-hidden rounded-2xl border p-3 shadow-lg"
+            className="relative cursor-pointer overflow-visible rounded-2xl border p-3 shadow-lg"
             style={{
-              minHeight: 158, background: '#F5F0E6', borderColor: 'rgba(214,168,79,.5)',
+              minHeight: 158, background: note.color, borderColor: 'rgba(214,168,79,.5)',
               boxShadow: '0 12px 24px rgba(23,63,53,.13)', transform: `rotate(${index % 2 ? 1.5 : -1.5}deg)`,
             }}
           >
@@ -2107,6 +2129,39 @@ function WhiteboardScreen() {
               className="rounded-full bg-red-100 p-2 text-red-500"
               style={{ position: 'absolute', top: 8, right: 8, zIndex: 2, minWidth: 36, minHeight: 36, display: 'grid', placeItems: 'center' }}
             ><Trash2 size={16} /></button>
+            <button
+              type="button"
+              aria-label={`تغيير لون الملاحظة ${index + 1}`}
+              aria-expanded={openPaletteNoteId === note.id}
+              onClick={(event) => {
+                event.stopPropagation();
+                setOpenPaletteNoteId((current) => current === note.id ? null : note.id);
+              }}
+              className="rounded-full bg-white/80 p-2 text-[#173F35]"
+              style={{ position: 'absolute', top: 8, right: 50, zIndex: 2, minWidth: 36, minHeight: 36, display: 'grid', placeItems: 'center' }}
+            ><Palette size={16} /></button>
+            {openPaletteNoteId === note.id && <div
+              role="group"
+              aria-label="ألوان الملاحظة"
+              onClick={(event) => event.stopPropagation()}
+              style={{
+                position: 'absolute', top: 49, right: 8, zIndex: 4, display: 'flex', gap: 4,
+                padding: 6, borderRadius: 16, background: '#fffdf8', boxShadow: '0 8px 20px rgba(23,63,53,.2)',
+              }}
+            >
+              {notePalette.map((option) => <button
+                key={option.color}
+                type="button"
+                aria-label={option.label}
+                aria-pressed={note.color === option.color}
+                onClick={(event) => updateNoteColor(event, note.id, option.color)}
+                style={{
+                  width: 19, height: 19, flex: '0 0 auto', padding: 0, borderRadius: '50%',
+                  background: option.color, border: '1px solid rgba(23,63,53,.2)',
+                  outline: note.color === option.color ? '2px solid #173F35' : 'none',
+                }}
+              />)}
+            </div>}
             {note.drawing
               ? <img src={note.drawing} alt="" style={{ width: '100%', height: 130, objectFit: 'contain', marginTop: 10 }} />
               : <p style={{ margin: '48px 4px 8px', color: '#173F35', fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{note.text || 'ملاحظة جديدة'}</p>}
