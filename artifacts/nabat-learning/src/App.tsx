@@ -2279,11 +2279,11 @@ function WhiteboardScreen() {
     lastPointRef.current = point;
     canvas.setPointerCapture(event.pointerId);
     context.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
-    context.globalAlpha = tool === 'highlighter' ? 0.4 : 1.0;
-    context.lineWidth = tool === 'eraser' ? 20 : tool === 'highlighter' ? 25 : 3;
-    context.fillStyle = drawingColor;
+    context.globalAlpha = 1.0;
+    context.lineWidth = tool === 'eraser' ? 20 : tool === 'highlighter' ? 18 : 3;
+    context.fillStyle = tool === 'highlighter' ? 'rgba(214, 168, 79, 0.3)' : drawingColor;
     context.beginPath();
-    context.arc(point.x, point.y, tool === 'eraser' ? 10 : tool === 'highlighter' ? 12.5 : 1.5, 0, Math.PI * 2);
+    context.arc(point.x, point.y, tool === 'eraser' ? 10 : tool === 'highlighter' ? 9 : 1.5, 0, Math.PI * 2);
     context.fill();
   };
   const commitCanvasText = () => {
@@ -2311,9 +2311,9 @@ function WhiteboardScreen() {
     if (!context) return;
     const point = getPoint(event);
     context.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
-    context.globalAlpha = tool === 'highlighter' ? 0.4 : 1.0;
-    context.strokeStyle = drawingColor;
-    context.lineWidth = tool === 'eraser' ? 20 : tool === 'highlighter' ? 25 : 3;
+    context.globalAlpha = 1.0;
+    context.strokeStyle = tool === 'highlighter' ? 'rgba(214, 168, 79, 0.3)' : drawingColor;
+    context.lineWidth = tool === 'eraser' ? 20 : tool === 'highlighter' ? 18 : 3;
     context.lineCap = 'round';
     context.lineJoin = 'round';
     context.beginPath();
