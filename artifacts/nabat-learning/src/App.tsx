@@ -464,27 +464,23 @@ function LibraryScreen() {
       showCustomModal('إعدادات الاتصال غير مكتملة.');
       return;
     }
-    const originalIndex = documents.findIndex((item) => item.id === document.id);
     setDeletingId(document.id);
-    setDocuments((current) => current.filter((item) => item.id !== document.id));
     try {
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
-      const { error } = await supabase
+      const { data: deletedDocument, error } = await supabase
         .from('documents')
         .delete()
         .eq('id', document.id)
-        .eq('user_id', authData.user.id);
+        .eq('user_id', authData.user.id)
+        .select('id')
+        .maybeSingle();
       if (error) throw error;
+      if (!deletedDocument) throw new Error('لم يتم العثور على المادة.');
+      setDocuments((current) => current.filter((item) => item.id !== document.id));
     } catch (error) {
       console.error('Delete material error:', error);
-      setDocuments((current) => {
-        if (current.some((item) => item.id === document.id)) return current;
-        const restored = [...current];
-        restored.splice(Math.min(originalIndex, restored.length), 0, document);
-        return restored;
-      });
       showCustomModal(`تعذر حذف المادة: ${getErrorMessage(error)}`);
     } finally {
       setDeletingId(null);
@@ -495,24 +491,24 @@ function LibraryScreen() {
     const enteredName = window.prompt('أدخل الاسم الجديد للمادة:', document.title);
     const newName = enteredName?.trim();
     if (!newName || newName === document.title) return;
-    setDocuments((current) => current.map((item) =>
-      item.id === document.id ? { ...item, title: newName } : item
-    ));
     try {
       if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
-      const { error } = await supabase.from('documents')
+      const { data: updatedDocument, error } = await supabase.from('documents')
         .update({ title: newName })
         .eq('id', document.id)
-        .eq('user_id', authData.user.id);
+        .eq('user_id', authData.user.id)
+        .select('id')
+        .maybeSingle();
       if (error) throw error;
+      if (!updatedDocument) throw new Error('لم يتم العثور على المادة.');
+      setDocuments((current) => current.map((item) =>
+        item.id === document.id ? { ...item, title: newName } : item
+      ));
     } catch (error) {
       console.error('Rename material error:', error);
-      setDocuments((current) => current.map((item) =>
-        item.id === document.id ? { ...item, title: document.title } : item
-      ));
       showCustomModal(`تعذر تعديل اسم المادة: ${getErrorMessage(error)}`);
     }
   };
@@ -766,11 +762,7 @@ function MapScreen() {
       showCustomModal('إعدادات الاتصال غير مكتملة.');
       return;
     }
-    const previousLessons = lessons;
-    const previousCompleted = completedLessons;
     const sourceId = lesson.documentId ?? subjectId;
-    saveLessons(lessons.filter((item) => item.id !== lesson.id), sourceId);
-    setCompletedLessons((current) => current.filter((id) => id !== lesson.id));
     try {
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
@@ -781,10 +773,10 @@ function MapScreen() {
         .eq('user_id', authData.user.id)
         .eq('lesson_id', lesson.id);
       if (error) throw error;
+      saveLessons(lessons.filter((item) => item.id !== lesson.id), sourceId);
+      setCompletedLessons((current) => current.filter((id) => id !== lesson.id));
     } catch (error) {
       console.error('Lesson delete error:', error);
-      saveLessons(previousLessons, sourceId);
-      setCompletedLessons(previousCompleted);
       showCustomModal(`تعذر حذف الدرس: ${getErrorMessage(error)}`);
     }
   };
@@ -1625,26 +1617,25 @@ function TutorScreen() {
     const nextTitle = window.prompt('أدخل الاسم الجديد للمحادثة:')?.trim();
     if (!nextTitle || nextTitle === session.title) return;
     setSessionActionId(session.session_id);
-    setChatSessions((current) => current.map((item) =>
-      item.session_id === session.session_id ? { ...item, title: nextTitle } : item
-    ));
-    if (activeSessionId === session.session_id) setActiveSessionTitle(nextTitle);
     try {
       if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
       const { data, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!data.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
-      const { error } = await supabase.from('chat_messages')
+      const { data: updatedRows, error } = await supabase.from('chat_messages')
         .update({ title: nextTitle })
         .eq('user_id', data.user.id)
-        .eq('session_id', session.session_id);
+        .eq('session_id', session.session_id)
+        .select('session_id')
+        .limit(1);
       if (error) throw error;
+      if (!updatedRows?.length) throw new Error('لم يتم العثور على المحادثة.');
+      setChatSessions((current) => current.map((item) =>
+        item.session_id === session.session_id ? { ...item, title: nextTitle } : item
+      ));
+      if (activeSessionId === session.session_id) setActiveSessionTitle(nextTitle);
     } catch (error) {
       console.error('Chat session rename error:', error);
-      setChatSessions((current) => current.map((item) =>
-        item.session_id === session.session_id ? { ...item, title: session.title } : item
-      ));
-      if (activeSessionId === session.session_id) setActiveSessionTitle(session.title);
       showCustomModal('تعذر تعديل اسم المحادثة. حاول مرة أخرى.');
     } finally {
       setSessionActionId('');
@@ -1653,14 +1644,7 @@ function TutorScreen() {
   const deleteChatSession = async (session: ChatSession) => {
     if (sessionActionId || !window.confirm('هل أنت متأكد من حذف هذه المحادثة؟')) return;
     const wasActive = activeSessionId === session.session_id;
-    const previousMessages = messages;
     setSessionActionId(session.session_id);
-    setChatSessions((current) => current.filter((item) => item.session_id !== session.session_id));
-    if (wasActive) {
-      setActiveSessionId('');
-      setActiveSessionTitle('');
-      setMessages([]);
-    }
     try {
       if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
       const { data, error: authError } = await supabase.auth.getUser();
@@ -1671,16 +1655,14 @@ function TutorScreen() {
         .eq('user_id', data.user.id)
         .eq('session_id', session.session_id);
       if (error) throw error;
+      setChatSessions((current) => current.filter((item) => item.session_id !== session.session_id));
+      if (wasActive) {
+        setActiveSessionId('');
+        setActiveSessionTitle('');
+        setMessages([]);
+      }
     } catch (error) {
       console.error('Chat session delete error:', error);
-      setChatSessions((current) => current.some((item) => item.session_id === session.session_id)
-        ? current
-        : [...current, session].sort((a, b) => b.created_at.localeCompare(a.created_at)));
-      if (wasActive) {
-        setActiveSessionId(session.session_id);
-        setActiveSessionTitle(session.title);
-        setMessages(previousMessages);
-      }
       showCustomModal('تعذر حذف المحادثة. حاول مرة أخرى.');
     } finally {
       setSessionActionId('');
@@ -1690,20 +1672,15 @@ function TutorScreen() {
     const clean = text.trim();
     if (!clean || sending || historyLoading || contextLoading || limitReached) return;
     const now = new Date().toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' });
-    setMessages((current) => [...current, { role: 'user', text: clean, time: now }]);
     setInput('');
     setSending(true);
     let sessionId = activeSessionId;
     let sessionTitle = activeSessionTitle;
+    const isNewSession = !sessionId;
+    let userMessageSaved = false;
     if (!sessionId) {
       sessionId = crypto.randomUUID();
       sessionTitle = clean.slice(0, 30);
-      setActiveSessionId(sessionId);
-      setActiveSessionTitle(sessionTitle);
-      setChatSessions((current) => [
-        { session_id: sessionId, title: sessionTitle, created_at: new Date().toISOString() },
-        ...current,
-      ]);
     }
     try {
       if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
@@ -1717,7 +1694,17 @@ function TutorScreen() {
         session_id: sessionId,
         title: sessionTitle,
       });
-      if (userMessageSaveError) console.error('Chat history save error:', userMessageSaveError);
+      if (userMessageSaveError) throw userMessageSaveError;
+      userMessageSaved = true;
+      setMessages((current) => [...current, { role: 'user', text: clean, time: now }]);
+      if (isNewSession) {
+        setActiveSessionId(sessionId);
+        setActiveSessionTitle(sessionTitle);
+      }
+      setChatSessions((current) => [
+        { session_id: sessionId, title: sessionTitle, created_at: current.find((item) => item.session_id === sessionId)?.created_at ?? new Date().toISOString() },
+        ...current.filter((item) => item.session_id !== sessionId),
+      ].sort((a, b) => b.created_at.localeCompare(a.created_at)));
       const response = await fetch('/api/learning/tutor', {
         method: 'POST',
         headers: {
@@ -1740,17 +1727,15 @@ function TutorScreen() {
         session_id: sessionId,
         title: sessionTitle,
       });
-      if (saveError) console.error('Chat history save error:', saveError);
-      setChatSessions((current) => {
-        const existing = current.find((session) => session.session_id === sessionId);
-        return [
-          { session_id: sessionId, title: sessionTitle, created_at: existing?.created_at ?? new Date().toISOString() },
-          ...current.filter((session) => session.session_id !== sessionId),
-        ].sort((a, b) => b.created_at.localeCompare(a.created_at));
-      });
+      if (saveError) throw saveError;
       setMessages((current) => [...current, { role: 'assistant', text: reply, time: new Date().toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' }) }]);
     } catch (error) {
       console.error(error);
+      if (!userMessageSaved) {
+        setInput(clean);
+        showCustomModal(`تعذر حفظ الرسالة: ${getErrorMessage(error)}`);
+        return;
+      }
       const message = getErrorMessage(error);
       const displayMessage = message === 'يوجد ضغط حالياً على نماذج الذكاء الاصطناعي. يرجى المحاولة مرة أخرى بعد قليل.'
         ? message
@@ -1876,7 +1861,6 @@ function WhiteboardScreen() {
     { color: '#E1BEE7', label: 'بنفسجي باستيل' },
   ];
   const defaultNoteColor: StickyNoteColor = '#FFF9C4';
-  const notesStorageKey = 'learning-whiteboard-notes';
   const [notes, setNotes] = useState<StickyNote[]>([]);
   const [viewMode, setViewMode] = useState<'list' | 'canvas'>('list');
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -1904,60 +1888,72 @@ function WhiteboardScreen() {
     const canvasWidthInCssPixels = canvas.width / ratio;
     return Math.max(1, canvasWidthInCssPixels - 40);
   };
+  const isMissingWhiteboardTable = (error: unknown) => {
+    if (!error || typeof error !== 'object') return false;
+    const details = error as { code?: unknown; message?: unknown; details?: unknown };
+    return details.code === '42P01' || details.code === 'PGRST205' ||
+      /whiteboard_notes.*(not found|does not exist)|could not find the table/i.test(
+        `${String(details.message ?? '')} ${String(details.details ?? '')}`,
+      );
+  };
+  const reportWhiteboardError = (action: string, error: unknown) => {
+    if (isMissingWhiteboardTable(error)) {
+      console.log('Supabase table whiteboard_notes is missing. Please create it with id, user_id, drawing, preview, text, text_elements, created_at, and color columns.');
+      return;
+    }
+    console.error(`Whiteboard ${action} error:`, error);
+    showCustomModal(`تعذر ${action}: ${getErrorMessage(error)}`);
+  };
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(notesStorageKey);
-      const parsed: unknown = stored ? JSON.parse(stored) : [];
-      const oldNotes = Array.isArray(parsed) ? parsed as WhiteboardNote[] : [];
-      const restored: StickyNote[] = oldNotes.flatMap((note) => {
-        if (!note || typeof note.id !== 'string') return [];
-        const data = note as unknown as Record<string, unknown>;
-        const validColor = notePalette.find((option) => option.color === data.color)?.color ?? defaultNoteColor;
-        const restoredTextElements = Array.isArray(data.textElements)
-          ? data.textElements.flatMap((element) => {
+    let active = true;
+    const loadWhiteboardNotes = async () => {
+      if (!supabase) {
+        if (active) setNotes([]);
+        return;
+      }
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) {
+        if (active) setNotes([]);
+        return;
+      }
+      const { data, error } = await supabase
+        .from('whiteboard_notes')
+        .select('id,drawing,preview,text,text_elements,created_at,color')
+        .eq('user_id', authData.user.id)
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      const restored: StickyNote[] = (data ?? []).flatMap((row) => {
+        if (typeof row.id !== 'string') return [];
+        const restoredTextElements = Array.isArray(row.text_elements)
+          ? row.text_elements.flatMap((element: unknown) => {
             if (!element || typeof element !== 'object') return [];
             const item = element as Record<string, unknown>;
             if (typeof item.id !== 'string' || typeof item.text !== 'string' ||
               typeof item.x !== 'number' || typeof item.y !== 'number' || typeof item.color !== 'string') return [];
-            return [{
-              id: item.id, text: item.text, x: item.x, y: item.y, color: item.color,
-            }];
+            return [{ id: item.id, text: item.text, x: item.x, y: item.y, color: item.color }];
           })
           : [];
+        const createdAt = typeof row.created_at === 'string' ? Date.parse(row.created_at) : Number.NaN;
+        const color = notePalette.some((option) => option.color === row.color)
+          ? row.color as StickyNoteColor
+          : defaultNoteColor;
         return [{
-          id: note.id,
-          drawing: typeof data.drawing === 'string' ? data.drawing : typeof data.image === 'string' ? data.image : null,
-          preview: typeof data.preview === 'string' ? data.preview : undefined,
-          text: typeof data.text === 'string' ? data.text : '',
+          id: row.id,
+          drawing: typeof row.drawing === 'string' ? row.drawing : null,
+          preview: typeof row.preview === 'string' ? row.preview : undefined,
+          text: typeof row.text === 'string' ? row.text : '',
           textElements: restoredTextElements,
-          createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
-          color: validColor,
+          createdAt: Number.isFinite(createdAt) ? createdAt : Date.now(),
+          color,
         }];
       });
-      if (typeof parsed === 'string' && parsed.trim()) {
-        restored.push({ id: 'legacy-note', drawing: null, text: parsed, createdAt: Date.now(), color: defaultNoteColor });
-      }
-      const previousDrawing = localStorage.getItem('learning-whiteboard-drawing');
-      if (previousDrawing && !restored.some((note) => note.drawing === previousDrawing)) {
-        restored.unshift({ id: 'previous-canvas', drawing: previousDrawing, text: '', createdAt: Date.now(), color: defaultNoteColor });
-      }
-      setNotes(restored);
-      if (restored.length) localStorage.setItem(notesStorageKey, JSON.stringify(restored));
-    } catch (error) {
-      console.error('Whiteboard notes load error:', error);
-    }
+      if (active) setNotes(restored);
+    };
+    loadWhiteboardNotes().catch((error) => reportWhiteboardError('load', error));
+    return () => { active = false; };
   }, []);
-
-  const persistNotes = (next: StickyNote[]) => {
-    setNotes(next);
-    try {
-      localStorage.setItem(notesStorageKey, JSON.stringify(next));
-    } catch (error) {
-      console.error('Whiteboard notes save error:', error);
-      showCustomModal('تعذر حفظ الملاحظات.');
-    }
-  };
 
   const wrapTextLines = (context: CanvasRenderingContext2D, text: string, maxWidth: number) => {
     context.font = CANVAS_TEXT_FONT;
@@ -2077,7 +2073,7 @@ function WhiteboardScreen() {
     isDrawingRef.current = false;
     lastPointRef.current = null;
   };
-  const saveNote = () => {
+  const saveNote = async () => {
     const canvas = canvasRef.current;
     if (!canvas || !editingNoteId) return;
     try {
@@ -2094,30 +2090,76 @@ function WhiteboardScreen() {
       }
       const preview = previewContext ? previewCanvas.toDataURL('image/png') : drawing;
       const current = notes.find((note) => note.id === editingNoteId);
+      if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const createdAt = current?.createdAt ?? Date.now();
+      const { error: saveError } = await supabase.from('whiteboard_notes').upsert({
+        id: editingNoteId,
+        user_id: authData.user.id,
+        drawing,
+        preview,
+        text: current?.text ?? '',
+        text_elements: textElements,
+        created_at: new Date(createdAt).toISOString(),
+        color: current?.color ?? draftNoteColor,
+      }, { onConflict: 'id' });
+      if (saveError) throw saveError;
       const saved: StickyNote = {
         id: editingNoteId, drawing, preview, text: current?.text ?? '', textElements,
-        createdAt: current?.createdAt ?? Date.now(),
+        createdAt,
         color: current?.color ?? draftNoteColor,
       };
-      persistNotes(current
-        ? notes.map((note) => note.id === editingNoteId ? saved : note)
-        : [saved, ...notes]);
+      setNotes((currentNotes) => currentNotes.some((note) => note.id === editingNoteId)
+        ? currentNotes.map((note) => note.id === editingNoteId ? saved : note)
+        : [saved, ...currentNotes]);
       returnToList();
     } catch (error) {
-      console.error('Whiteboard drawing save error:', error);
-      showCustomModal('تعذر حفظ الرسم.');
+      reportWhiteboardError('save', error);
     }
   };
-  const deleteNote = (event: React.MouseEvent, id: string) => {
+  const deleteNote = async (event: React.MouseEvent, id: string) => {
     event.stopPropagation();
-    if (window.confirm('هل أنت متأكد من الحذف؟')) {
-      persistNotes(notes.filter((note) => note.id !== id));
+    if (!window.confirm('هل أنت متأكد من الحذف؟')) return;
+    try {
+      if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const { data: deletedNote, error } = await supabase.from('whiteboard_notes')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', authData.user.id)
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      if (!deletedNote) throw new Error('لم يتم العثور على الملاحظة.');
+      setNotes((current) => current.filter((note) => note.id !== id));
+    } catch (error) {
+      reportWhiteboardError('delete', error);
     }
   };
-  const updateNoteColor = (event: React.MouseEvent, id: string, color: StickyNoteColor) => {
+  const updateNoteColor = async (event: React.MouseEvent, id: string, color: StickyNoteColor) => {
     event.stopPropagation();
-    persistNotes(notes.map((note) => note.id === id ? { ...note, color } : note));
-    setOpenPaletteNoteId(null);
+    try {
+      if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
+      const { data: updatedNote, error } = await supabase.from('whiteboard_notes')
+        .update({ color })
+        .eq('id', id)
+        .eq('user_id', authData.user.id)
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      if (!updatedNote) throw new Error('لم يتم العثور على الملاحظة.');
+      setNotes((current) => current.map((note) => note.id === id ? { ...note, color } : note));
+      setOpenPaletteNoteId(null);
+    } catch (error) {
+      reportWhiteboardError('update color', error);
+    }
   };
   const resetCanvasContext = () => {
     const context = canvasRef.current?.getContext('2d');
@@ -2910,7 +2952,7 @@ function App() {
 
   return <>
     <BrowserRouter>
-      <div className="app-shell">
+      <div className="app-shell" key={session.user.id}>
         <Routes>
           <Route path="/" element={<LibraryScreen />} />
           <Route path="/map/:subjectId" element={<MapScreen />} />
