@@ -1155,17 +1155,29 @@ function ReelsScreen() {
     <div className="reel-top-progress"><span style={{ width: `${progressWidth}%` }} /></div>
     <main className="reels-screen reel-scroll" dir="rtl" ref={containerRef} onScroll={handleScroll}>
       {scenes.map((scene, index) => {
-        const keywordPositions = [{ x: 50, y: 8 }, { x: 87, y: 48 }, { x: 50, y: 90 }, { x: 13, y: 52 }];
+        const keywordPositions = scene.mind_map_keywords.length === 3
+          ? [{ x: 50, y: 11 }, { x: 84, y: 78 }, { x: 16, y: 78 }]
+          : [{ x: 50, y: 10 }, { x: 85, y: 50 }, { x: 50, y: 90 }, { x: 15, y: 50 }];
         return <section className="reel-slide" key={scene.scene}>
         <div className="reel-art">
           <div className="mind-map-canvas" role="group" aria-label="خريطة ذهنية تفاعلية" style={{
             position: 'absolute', zIndex: 1, top: '13%', left: '50%', transform: 'translateX(-50%)',
-            width: 'min(72vw, 300px)', aspectRatio: '1',
+            width: 'min(88vw, 360px)', aspectRatio: '1',
           }}>
             <svg viewBox="0 0 100 100" aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}>
               {scene.mind_map_keywords.map((keyword, keywordIndex) => {
                 const point = keywordPositions[keywordIndex];
-                return <line key={`${keyword}-${keywordIndex}`} x1="50" y1="50" x2={point.x} y2={point.y} stroke="#789477" strokeWidth="1.4" opacity="0.9" />;
+                const controlX = (50 + point.x) / 2 + (point.x === 50 ? 8 : 0);
+                const controlY = (50 + point.y) / 2;
+                return <path
+                  key={`${keyword}-${keywordIndex}`}
+                  d={`M 50 50 Q ${controlX} ${controlY} ${point.x} ${point.y}`}
+                  fill="none"
+                  stroke="#789477"
+                  strokeWidth="1.6"
+                  strokeDasharray="2.2 2"
+                  opacity="0.9"
+                />;
               })}
             </svg>
             <button
@@ -1175,8 +1187,9 @@ function ReelsScreen() {
               onClick={() => togglePlayback(scene.narration)}
               style={{
                 position: 'absolute', zIndex: 2, top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
-                width: '40%', aspectRatio: '1', borderRadius: '50%', border: '3px solid rgba(255,255,255,.65)',
-                background: '#D6A84F', color: '#173F35', boxShadow: '0 0 38px rgba(214,168,79,.5)',
+                width: '46%', maxWidth: 176, minHeight: 106, aspectRatio: '1.15 / 1',
+                borderRadius: '30px 25px 34px 22px', border: '2px solid #F5F0E6',
+                background: '#D6A84F', color: '#173F35', boxShadow: '0 12px 30px rgba(23,63,53,.24)',
                 display: 'grid', placeItems: 'center', padding: 8, textAlign: 'center', fontWeight: 700,
                 fontSize: 'clamp(10px, 3vw, 13px)',
               }}
@@ -1194,11 +1207,13 @@ function ReelsScreen() {
                 onClick={() => setSelectedMindMapKeyword(selected ? null : keywordIndex)}
                 style={{
                   position: 'absolute', zIndex: 2, top: `${point.y}%`, left: `${point.x}%`,
-                  transform: 'translate(-50%, -50%)', width: '27%', minWidth: 70, maxWidth: 92,
-                  aspectRatio: '1', borderRadius: '50%', border: selected ? '3px solid #F5F0E6' : '1px solid rgba(255,255,255,.55)',
-                  background: '#789477', color: '#fff', boxShadow: selected ? '0 0 20px rgba(245,240,230,.55)' : '0 8px 22px rgba(0,0,0,.25)',
-                  display: 'grid', placeItems: 'center', padding: 6, textAlign: 'center', fontWeight: 700,
-                  fontSize: 'clamp(10px, 3vw, 13px)', lineHeight: 1.2, overflowWrap: 'anywhere',
+                  transform: 'translate(-50%, -50%)', width: '31%', minWidth: 76, maxWidth: 116,
+                  minHeight: 48, borderRadius: '18px 18px 18px 6px',
+                  border: selected ? '2px solid #D6A84F' : '2px solid #789477',
+                  background: 'rgba(245,240,230,.97)', color: '#173F35',
+                  boxShadow: selected ? '0 10px 24px rgba(214,168,79,.28)' : '0 8px 20px rgba(23,63,53,.2)',
+                  display: 'grid', placeItems: 'center', padding: '8px 10px', textAlign: 'center', fontWeight: 700,
+                  fontSize: 'clamp(10px, 3vw, 13px)', lineHeight: 1.25, overflowWrap: 'anywhere',
                 }}
               >
                 {keyword}
