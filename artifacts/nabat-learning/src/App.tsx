@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library,
@@ -1854,6 +1854,13 @@ function TutorScreen() {
 
 function WhiteboardScreen() {
   const [notes, setNotes] = useState<WhiteboardNote[]>([]);
+  const [drawingColor, setDrawingColor] = useState('#173F35');
+  const [eraserMode, setEraserMode] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const isDrawingRef = useRef(false);
+  const lastPointRef = useRef<{ x: number; y: number } | null>(null);
+  const savedDrawingRef = useRef<string | null>(null);
+  const drawingStorageKey = 'learning-whiteboard-drawing';
   useEffect(() => {
     try {
       const stored = localStorage.getItem('learning-whiteboard-notes');
@@ -1877,6 +1884,26 @@ function WhiteboardScreen() {
       }
     }
   }, []);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return;
+    const ratio = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.round(rect.width * ratio));
+    canvas.height = Math.max(1, Math.round(rect.height * ratio));
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    try {
+      savedDrawingRef.current = localStorage.getItem(drawingStorageKey);
+      if (savedDrawingRef.current) {
+        const image = new Image();
+        image.onload = () => context.drawImage(image, 0, 0, rect.width, rect.height);
+        image.src = savedDrawingRef.current;
+      }
+    } catch (error) {
+      console.error('Whiteboard drawing load error:', error);
+    }
+  }, []);
   const persistNotes = (next: WhiteboardNote[]) => {
     setNotes(next);
     try {
@@ -1886,6 +1913,71 @@ function WhiteboardScreen() {
       window.alert('تعذر حفظ الملاحظات.');
     }
   };
+  const saveDrawing = (canvas = canvasRef.current) => {
+    if (!canvas) return;
+    try {
+      const drawing = canvas.toDataURL('image/png');
+      localStorage.setItem(drawingStorageKey, drawing);
+      savedDrawingRef.current = drawing;
+    } catch (error) {
+      console.error('Whiteboard drawing save error:', error);
+      window.alert('تعذر حفظ الرسم.');
+    }
+  };
+  const drawingPoint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  };
+  const startDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    event.preventDefault();
+    const canvas = event.currentTarget;
+    const point = drawingPoint(event);
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    isDrawingRef.current = true;
+    lastPointRef.current = point;
+    canvas.setPointerCapture(event.pointerId);
+    context.globalCompositeOperation = eraserMode ? 'destination-out' : 'source-over';
+    context.fillStyle = drawingColor;
+    context.beginPath();
+    context.arc(point.x, point.y, eraserMode ? 12 : 2.2, 0, Math.PI * 2);
+    context.fill();
+  };
+  const continueDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!isDrawingRef.current || !lastPointRef.current) return;
+    event.preventDefault();
+    const context = event.currentTarget.getContext('2d');
+    if (!context) return;
+    const point = drawingPoint(event);
+    context.globalCompositeOperation = eraserMode ? 'destination-out' : 'source-over';
+    context.strokeStyle = drawingColor;
+    context.lineWidth = eraserMode ? 24 : 4;
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.beginPath();
+    context.moveTo(lastPointRef.current.x, lastPointRef.current.y);
+    context.lineTo(point.x, point.y);
+    context.stroke();
+    lastPointRef.current = point;
+  };
+  const finishDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!isDrawingRef.current) return;
+    isDrawingRef.current = false;
+    lastPointRef.current = null;
+    const ratio = window.devicePixelRatio || 1;
+    event.currentTarget.getContext('2d')?.setTransform(ratio, 0, 0, ratio, 0, 0);
+    saveDrawing(event.currentTarget);
+  };
+  const clearDrawing = () => {
+    if (!window.confirm('هل أنت متأكد من مسح الرسم؟')) return;
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return;
+    const ratio = window.devicePixelRatio || 1;
+    context.clearRect(0, 0, canvas.width / ratio, canvas.height / ratio);
+    saveDrawing(canvas);
+  };
+  const drawingColors = ['#173F35', '#D6A84F', '#789477', '#000000'];
   const noteColors: Record<WhiteboardNote['color'], string> = {
     yellow: '#FEF3C7',
     green: '#DCFCE7',
@@ -1901,10 +1993,34 @@ function WhiteboardScreen() {
     <div className="page-wrap whiteboard-page">
       <div className="eyebrow">مساحة أفكارك</div>
       <h1 className="page-title">السبورة</h1>
-      <p className="welcome-copy">دوّن ملاحظاتك وأفكارك هنا.</p>
-      <button className="whiteboard-add" type="button" onClick={addNote}><Plus size={17} /> ملاحظة جديدة</button>
-      <div className="whiteboard-list">
-        {notes.map((note, index) => <article className="whiteboard-note-card" key={note.id} style={{ backgroundColor: noteColors[note.color] }}>
+      <p className="welcome-copy">ارسم واكتب أفكارك على مساحة واحدة.</p>
+      <section
+        className="relative mt-3 w-full overflow-hidden rounded-3xl border shadow-2xl"
+        aria-label="لوحة الرسم والملاحظات"
+        style={{
+          height: 'calc(100dvh - 300px)', minHeight: 220, maxHeight: 620,
+          borderColor: 'rgba(120,148,119,.35)', background: '#F5F0E6',
+          boxShadow: '0 24px 55px rgba(23,63,53,.2)',
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          aria-label="لوحة رسم تفاعلية"
+          className="absolute inset-0 h-full w-full"
+          style={{ touchAction: 'none', background: 'transparent', cursor: eraserMode ? 'cell' : 'crosshair' }}
+          onPointerDown={startDrawing}
+          onPointerMove={continueDrawing}
+          onPointerUp={finishDrawing}
+          onPointerCancel={finishDrawing}
+        />
+        {notes.length === 0 && <p className="pointer-events-none absolute inset-x-4 top-1/2 z-[2] -translate-y-1/2 text-center text-sm text-[#789477]">
+          ارسمي هنا أو أضيفي مربع نص من الشريط
+        </p>}
+        <div className="absolute inset-0 z-[3] overflow-y-auto p-3" style={{ pointerEvents: 'none' }}>
+          <div className="whiteboard-list mt-0" style={{ pointerEvents: 'none' }}>
+            {notes.map((note, index) => <article className="whiteboard-note-card" key={note.id} style={{
+              backgroundColor: `${noteColors[note.color]}e8`, backdropFilter: 'blur(4px)', pointerEvents: 'auto',
+            }}>
           <textarea
             className="whiteboard-notes"
             value={note.text}
@@ -1934,7 +2050,34 @@ function WhiteboardScreen() {
             </div>
           </div>
         </article>)}
-      </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div
+      className="fixed left-1/2 z-20 flex -translate-x-1/2 items-center justify-between gap-1.5 rounded-full border px-2 py-2 shadow-2xl"
+      role="toolbar"
+      aria-label="أدوات السبورة"
+      style={{
+        bottom: 'calc(88px + env(safe-area-inset-bottom))', width: 'min(calc(100vw - 20px), 500px)',
+        borderColor: 'rgba(120,148,119,.32)', background: '#F5F0E6',
+        boxShadow: '0 16px 38px rgba(23,63,53,.25)', overflowX: 'auto',
+      }}
+    >
+      {drawingColors.map((color) => <button
+        key={color}
+        type="button"
+        aria-label={`لون القلم ${color}`}
+        aria-pressed={!eraserMode && drawingColor === color}
+        onClick={() => { setDrawingColor(color); setEraserMode(false); }}
+        style={{
+          width: 28, height: 28, flex: '0 0 auto', borderRadius: '50%', background: color,
+          border: '2px solid #F5F0E6', outline: !eraserMode && drawingColor === color ? '2px solid #789477' : 'none',
+        }}
+      />)}
+      <button type="button" aria-pressed={eraserMode} onClick={() => setEraserMode((value) => !value)} className="rounded-full px-2 py-2 text-xs font-bold text-[#173F35]" style={{ background: eraserMode ? '#D6A84F' : '#fff', flex: '0 0 auto' }}>ممحاة</button>
+      <button type="button" onClick={clearDrawing} className="rounded-full px-2 py-2 text-xs font-bold text-[#173F35]" style={{ background: '#fff', flex: '0 0 auto' }}>مسح</button>
+      <button type="button" onClick={addNote} className="flex items-center gap-1 rounded-full px-2 py-2 text-xs font-bold text-[#173F35]" style={{ background: '#D6A84F', flex: '0 0 auto' }}><Plus size={14} /> نص</button>
     </div>
     <BottomNav />
   </main>;
