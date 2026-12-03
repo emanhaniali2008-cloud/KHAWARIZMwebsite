@@ -2011,18 +2011,6 @@ function WhiteboardScreen() {
     resetCanvasContext();
     setTool(nextTool);
   };
-  const chooseDrawingColor = (color: string) => {
-    resetCanvasContext();
-    const context = canvasRef.current?.getContext('2d');
-    if (context) {
-      context.strokeStyle = color;
-      context.fillStyle = color;
-      context.globalCompositeOperation = 'source-over';
-      context.globalAlpha = 1.0;
-    }
-    setDrawingColor(color);
-    setTool('pen');
-  };
   const startColorPress = (nextTool: 'pen' | 'highlighter') => {
     if (colorPressTimerRef.current !== null) window.clearTimeout(colorPressTimerRef.current);
     colorPressTriggeredRef.current = false;
@@ -2138,7 +2126,6 @@ function WhiteboardScreen() {
     const ratio = window.devicePixelRatio || 1;
     context.clearRect(0, 0, canvas.width / ratio, canvas.height / ratio);
   };
-  const palette = ['#173F35', '#D6A84F', '#789477', '#000000'];
   const pickerColors = ['#173F35', '#D6A84F', '#789477', '#000000', '#4F86C6', '#C45A78', '#8B5E9E', '#E07A3F'];
   const canvasNoteColor = notes.find((note) => note.id === editingNoteId)?.color ?? draftNoteColor;
 
@@ -2184,7 +2171,7 @@ function WhiteboardScreen() {
         aria-label="النص المراد إضافته إلى الرسم"
         placeholder="اكتب النص ثم اضغط Enter"
         style={{
-          position: 'absolute', zIndex: 4, left: 12, right: 62, bottom: 12, width: 'auto',
+          position: 'absolute', zIndex: 4, left: canvasTextInput.x, top: canvasTextInput.y, width: 220, maxWidth: 'calc(100% - 16px)',
           padding: '12px 14px', border: '1px solid rgba(214,168,79,.8)', borderRadius: 14,
           background: '#fffdf8', color: '#173F35', boxShadow: '0 6px 20px rgba(23,63,53,.18)',
         }}
@@ -2226,16 +2213,6 @@ function WhiteboardScreen() {
           style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'highlighter' ? '#D6A84F' : 'transparent', color: '#173F35' }}
         ><Highlighter size={18} /></button>
         <button type="button" aria-label="أداة النص" aria-pressed={tool === 'text'} onClick={() => chooseTool('text')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'text' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Type size={18} /></button>
-        <div style={{ width: 30, height: 1, background: 'rgba(23,63,53,.15)', margin: '2px 0' }} />
-        {palette.map((color) => <button
-          key={color}
-          type="button"
-          aria-label={`لون ${color}`}
-          aria-pressed={drawingColor === color}
-          onClick={() => chooseDrawingColor(color)}
-          style={{ width: 25, height: 25, padding: 0, flex: '0 0 auto', borderRadius: '50%', background: color, border: '2px solid #fffdf8', outline: drawingColor === color ? '2px solid #789477' : 'none' }}
-        />)}
-        <div style={{ width: 30, height: 1, background: 'rgba(23,63,53,.15)', margin: '2px 0' }} />
         <button type="button" aria-label="مسح الرسم" onClick={clearCanvas} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: '#fae9e6', color: '#c24136' }}><Trash2 size={18} /></button>
       </div>
       {colorPickerTool && <div
