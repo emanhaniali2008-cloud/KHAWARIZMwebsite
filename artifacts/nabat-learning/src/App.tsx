@@ -2056,7 +2056,7 @@ function WhiteboardScreen() {
     if (colorPressTimerRef.current !== null) window.clearTimeout(colorPressTimerRef.current);
   }, []);
   const getPoint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
+    const rect = canvasRef.current?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
   const startDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -2128,6 +2128,15 @@ function WhiteboardScreen() {
   };
   const pickerColors = ['#173F35', '#D6A84F', '#789477', '#000000', '#4F86C6', '#C45A78', '#8B5E9E', '#E07A3F'];
   const canvasNoteColor = notes.find((note) => note.id === editingNoteId)?.color ?? draftNoteColor;
+  const textInputCanvasWidth = canvasRef.current?.clientWidth ?? 240;
+  const textInputCanvasHeight = canvasRef.current?.clientHeight ?? 240;
+  const textInputWidth = Math.max(100, Math.min(220, textInputCanvasWidth - 16));
+  const textInputLeft = canvasTextInput
+    ? Math.max(8, Math.min(canvasTextInput.x, textInputCanvasWidth - textInputWidth - 8))
+    : 8;
+  const textInputTop = canvasTextInput
+    ? Math.max(8, Math.min(canvasTextInput.y, textInputCanvasHeight - 48))
+    : 8;
 
   if (viewMode === 'canvas') return <main className="screen" dir="rtl" style={{ height: '100dvh', minHeight: '100dvh', paddingBottom: 0, overflow: 'hidden' }}>
     <div style={{ position: 'absolute', zIndex: 5, top: 'max(14px, env(safe-area-inset-top))', left: 16, right: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -2169,11 +2178,12 @@ function WhiteboardScreen() {
         }}
         onBlur={commitCanvasText}
         aria-label="النص المراد إضافته إلى الرسم"
-        placeholder="اكتب النص ثم اضغط Enter"
+        placeholder="اكتب..."
         style={{
-          position: 'absolute', zIndex: 4, left: canvasTextInput.x, top: canvasTextInput.y, width: 220, maxWidth: 'calc(100% - 16px)',
-          padding: '12px 14px', border: '1px solid rgba(214,168,79,.8)', borderRadius: 14,
-          background: '#fffdf8', color: '#173F35', boxShadow: '0 6px 20px rgba(23,63,53,.18)',
+          position: 'absolute', zIndex: 4, left: textInputLeft, top: textInputTop, width: textInputWidth,
+          padding: '2px 4px', border: 0, borderBottom: `1px dashed ${drawingColor}`, borderRadius: 0,
+          outline: 'none', background: 'transparent', color: drawingColor, caretColor: drawingColor,
+          boxShadow: 'none', fontSize: 20,
         }}
       />}
       <div
