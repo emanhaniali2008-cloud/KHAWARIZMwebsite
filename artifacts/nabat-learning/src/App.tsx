@@ -2253,6 +2253,13 @@ function WhiteboardScreen() {
         point.y >= element.y - 6 && point.y <= element.y + lines.length * CANVAS_TEXT_LINE_HEIGHT + 6;
     });
   };
+  const getHighlighterColor = () => {
+    const hex = drawingColor.replace('#', '');
+    const r = Number.parseInt(hex.substring(0, 2), 16);
+    const g = Number.parseInt(hex.substring(2, 4), 16);
+    const b = Number.parseInt(hex.substring(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, 0.3)`;
+  };
   const startDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     event.preventDefault();
     const canvas = event.currentTarget;
@@ -2281,7 +2288,7 @@ function WhiteboardScreen() {
     context.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
     context.globalAlpha = 1.0;
     context.lineWidth = tool === 'eraser' ? 20 : tool === 'highlighter' ? 18 : 3;
-    context.fillStyle = tool === 'highlighter' ? 'rgba(214, 168, 79, 0.3)' : drawingColor;
+    context.fillStyle = tool === 'highlighter' ? getHighlighterColor() : drawingColor;
     context.beginPath();
     context.arc(point.x, point.y, tool === 'eraser' ? 10 : tool === 'highlighter' ? 9 : 1.5, 0, Math.PI * 2);
     context.fill();
@@ -2312,7 +2319,7 @@ function WhiteboardScreen() {
     const point = getPoint(event);
     context.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
     context.globalAlpha = 1.0;
-    context.strokeStyle = tool === 'highlighter' ? 'rgba(214, 168, 79, 0.3)' : drawingColor;
+    context.strokeStyle = tool === 'highlighter' ? getHighlighterColor() : drawingColor;
     context.lineWidth = tool === 'eraser' ? 20 : tool === 'highlighter' ? 18 : 3;
     context.lineCap = 'round';
     context.lineJoin = 'round';
