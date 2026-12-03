@@ -3,7 +3,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate,
 import {
   Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library,
   MessageSquare, MoreHorizontal, Palette, Pencil, Plus, Send, Sparkles, User,
-  Lock, Trash2, Volume2, X, type LucideIcon,
+  Eraser, Highlighter, Lock, Trash2, Type, Volume2, X, type LucideIcon,
 } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
 import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg';
@@ -1870,7 +1870,7 @@ function WhiteboardScreen() {
   const [draftNoteColor, setDraftNoteColor] = useState<StickyNoteColor>(defaultNoteColor);
   const [openPaletteNoteId, setOpenPaletteNoteId] = useState<string | null>(null);
   const [drawingColor, setDrawingColor] = useState('#173F35');
-  const [tool, setTool] = useState<'pen' | 'eraser'>('pen');
+  const [tool, setTool] = useState<'pen' | 'eraser' | 'highlighter' | 'text'>('pen');
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
@@ -1992,6 +1992,21 @@ function WhiteboardScreen() {
     persistNotes(notes.map((note) => note.id === id ? { ...note, color } : note));
     setOpenPaletteNoteId(null);
   };
+  const resetCanvasContext = () => {
+    const context = canvasRef.current?.getContext('2d');
+    if (!context) return;
+    context.globalCompositeOperation = 'source-over';
+    context.globalAlpha = 1;
+  };
+  const chooseTool = (nextTool: 'pen' | 'eraser' | 'highlighter' | 'text') => {
+    resetCanvasContext();
+    setTool(nextTool);
+  };
+  const chooseDrawingColor = (color: string) => {
+    resetCanvasContext();
+    setDrawingColor(color);
+    setTool('pen');
+  };
   const getPoint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -2002,13 +2017,28 @@ function WhiteboardScreen() {
     const context = canvas.getContext('2d');
     if (!context) return;
     const point = getPoint(event);
+    if (tool === 'text') {
+      const text = window.prompt('اكتب النص هنا:');
+      if (text) {
+        context.globalCompositeOperation = 'source-over';
+        context.globalAlpha = 1.0;
+        context.fillStyle = drawingColor;
+        context.font = '20px Cairo, sans-serif';
+        context.fillText(text, point.x, point.y);
+      }
+      context.globalCompositeOperation = 'source-over';
+      context.globalAlpha = 1.0;
+      return;
+    }
     isDrawingRef.current = true;
     lastPointRef.current = point;
     canvas.setPointerCapture(event.pointerId);
     context.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
-    context.fillStyle = drawingColor;
+    context.globalAlpha = tool === 'highlighter' ? 0.4 : 1.0;
+    context.lineWidth = tool === 'eraser' ? 20 : tool === 'highlighter' ? 25 : 3;
+    context.fillStyle = tool === 'highlighter' ? '#D6A84F' : drawingColor;
     context.beginPath();
-    context.arc(point.x, point.y, tool === 'eraser' ? 12 : 2, 0, Math.PI * 2);
+    context.arc(point.x, point.y, tool === 'eraser' ? 10 : tool === 'highlighter' ? 12.5 : 1.5, 0, Math.PI * 2);
     context.fill();
   };
   const continueDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -2018,8 +2048,9 @@ function WhiteboardScreen() {
     if (!context) return;
     const point = getPoint(event);
     context.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
-    context.strokeStyle = drawingColor;
-    context.lineWidth = tool === 'eraser' ? 24 : 4;
+    context.globalAlpha = tool === 'highlighter' ? 0.4 : 1.0;
+    context.strokeStyle = tool === 'highlighter' ? '#D6A84F' : drawingColor;
+    context.lineWidth = tool === 'eraser' ? 20 : tool === 'highlighter' ? 25 : 3;
     context.lineCap = 'round';
     context.lineJoin = 'round';
     context.beginPath();
@@ -2031,6 +2062,7 @@ function WhiteboardScreen() {
   const finishDrawing = () => {
     isDrawingRef.current = false;
     lastPointRef.current = null;
+    resetCanvasContext();
   };
   const clearCanvas = () => {
     if (!window.confirm('هل أنت متأكد من مسح الرسم؟')) return;
@@ -2063,7 +2095,7 @@ function WhiteboardScreen() {
       <canvas
         ref={canvasRef}
         aria-label="لوحة رسم"
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: 'transparent', touchAction: 'none', cursor: tool === 'eraser' ? 'cell' : 'crosshair' }}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: 'transparent', touchAction: 'none', cursor: tool === 'eraser' ? 'cell' : tool === 'text' ? 'text' : 'crosshair' }}
         onPointerDown={startDrawing}
         onPointerMove={continueDrawing}
         onPointerUp={finishDrawing}
@@ -2078,15 +2110,17 @@ function WhiteboardScreen() {
           borderRadius: 24, background: 'rgba(255,253,248,.94)', boxShadow: '0 8px 26px rgba(23,63,53,.18)',
         }}
       >
-        <button type="button" aria-label="قلم" aria-pressed={tool === 'pen'} onClick={() => setTool('pen')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'pen' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Pencil size={18} /></button>
-        <button type="button" aria-label="ممحاة" aria-pressed={tool === 'eraser'} onClick={() => setTool('eraser')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'eraser' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Edit3 size={18} /></button>
+        <button type="button" aria-label="قلم" aria-pressed={tool === 'pen'} onClick={() => chooseTool('pen')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'pen' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Pencil size={18} /></button>
+        <button type="button" aria-label="ممحاة" aria-pressed={tool === 'eraser'} onClick={() => chooseTool('eraser')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'eraser' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Eraser size={18} /></button>
+        <button type="button" aria-label="قلم تمييز" aria-pressed={tool === 'highlighter'} onClick={() => chooseTool('highlighter')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'highlighter' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Highlighter size={18} /></button>
+        <button type="button" aria-label="أداة النص" aria-pressed={tool === 'text'} onClick={() => chooseTool('text')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'text' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Type size={18} /></button>
         <div style={{ width: 30, height: 1, background: 'rgba(23,63,53,.15)', margin: '2px 0' }} />
         {palette.map((color) => <button
           key={color}
           type="button"
           aria-label={`لون ${color}`}
           aria-pressed={drawingColor === color}
-          onClick={() => { setDrawingColor(color); setTool('pen'); }}
+          onClick={() => chooseDrawingColor(color)}
           style={{ width: 25, height: 25, padding: 0, flex: '0 0 auto', borderRadius: '50%', background: color, border: '2px solid #fffdf8', outline: drawingColor === color ? '2px solid #789477' : 'none' }}
         />)}
         <div style={{ width: 30, height: 1, background: 'rgba(23,63,53,.15)', margin: '2px 0' }} />
