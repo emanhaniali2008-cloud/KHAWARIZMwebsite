@@ -1853,94 +1853,141 @@ function TutorScreen() {
 }
 
 function WhiteboardScreen() {
-  const [notes, setNotes] = useState<WhiteboardNote[]>([]);
+  type StickyNote = { id: string; drawing: string | null; text: string; createdAt: number };
+  const notesStorageKey = 'learning-whiteboard-notes';
+  const [notes, setNotes] = useState<StickyNote[]>([]);
+  const [viewMode, setViewMode] = useState<'list' | 'canvas'>('list');
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [drawingColor, setDrawingColor] = useState('#173F35');
-  const [eraserMode, setEraserMode] = useState(false);
+  const [tool, setTool] = useState<'pen' | 'eraser'>('pen');
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
-  const savedDrawingRef = useRef<string | null>(null);
-  const drawingStorageKey = 'learning-whiteboard-drawing';
+
   useEffect(() => {
     try {
-      const stored = localStorage.getItem('learning-whiteboard-notes');
-      if (!stored) return;
-      const parsed: unknown = JSON.parse(stored);
-      const isNotes = Array.isArray(parsed) && parsed.every((note) =>
-        note && typeof note.id === 'string' && typeof note.text === 'string' &&
-        ['yellow', 'green', 'blue', 'white'].includes(note.color)
-      );
-      if (isNotes) {
-        setNotes(parsed.map((note) => ({ ...note, editing: false })));
-      } else {
-        setNotes([{ id: 'legacy-note', text: stored, color: 'white', editing: false }]);
+      const stored = localStorage.getItem(notesStorageKey);
+      const parsed: unknown = stored ? JSON.parse(stored) : [];
+      const oldNotes = Array.isArray(parsed) ? parsed as WhiteboardNote[] : [];
+      const restored: StickyNote[] = oldNotes.flatMap((note) => {
+        if (!note || typeof note.id !== 'string') return [];
+        const data = note as WhiteboardNote & { drawing?: unknown; image?: unknown; createdAt?: unknown };
+        return [{
+          id: data.id,
+          drawing: typeof data.drawing === 'string' ? data.drawing : typeof data.image === 'string' ? data.image : null,
+          text: typeof data.text === 'string' ? data.text : '',
+          createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
+        }];
+      });
+      if (typeof parsed === 'string' && parsed.trim()) {
+        restored.push({ id: 'legacy-note', drawing: null, text: parsed, createdAt: Date.now() });
       }
+      const previousDrawing = localStorage.getItem('learning-whiteboard-drawing');
+      if (previousDrawing && !restored.some((note) => note.drawing === previousDrawing)) {
+        restored.unshift({ id: 'previous-canvas', drawing: previousDrawing, text: '', createdAt: Date.now() });
+      }
+      setNotes(restored);
+      if (restored.length) localStorage.setItem(notesStorageKey, JSON.stringify(restored));
     } catch (error) {
-      try {
-        const legacyText = localStorage.getItem('learning-whiteboard-notes') ?? '';
-        if (legacyText) setNotes([{ id: 'legacy-note', text: legacyText, color: 'white', editing: false }]);
-      } catch (storageError) {
-        console.error('Whiteboard load error:', storageError);
-      }
+      console.error('Whiteboard notes load error:', error);
     }
   }, []);
+
+  const persistNotes = (next: StickyNote[]) => {
+    setNotes(next);
+    try {
+      localStorage.setItem(notesStorageKey, JSON.stringify(next));
+    } catch (error) {
+      console.error('Whiteboard notes save error:', error);
+      window.alert('تعذر حفظ الملاحظات.');
+    }
+  };
+
   useEffect(() => {
+    if (viewMode !== 'canvas') return;
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
     if (!canvas || !context) return;
     const ratio = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = Math.max(1, Math.round(rect.width * ratio));
-    canvas.height = Math.max(1, Math.round(rect.height * ratio));
+    const bounds = canvas.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.round(bounds.width * ratio));
+    canvas.height = Math.max(1, Math.round(bounds.height * ratio));
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    try {
-      savedDrawingRef.current = localStorage.getItem(drawingStorageKey);
-      if (savedDrawingRef.current) {
-        const image = new Image();
-        image.onload = () => context.drawImage(image, 0, 0, rect.width, rect.height);
-        image.src = savedDrawingRef.current;
-      }
-    } catch (error) {
-      console.error('Whiteboard drawing load error:', error);
+    const note = notes.find((item) => item.id === editingNoteId);
+    const drawLegacyText = () => {
+      if (!note?.text || note.drawing) return;
+      context.fillStyle = '#173F35';
+      context.font = '18px sans-serif';
+      context.textAlign = 'right';
+      context.textBaseline = 'top';
+      context.direction = 'rtl';
+      const lines = note.text.split('\n');
+      lines.forEach((line, index) => context.fillText(line, bounds.width - 78, 24 + index * 28, bounds.width - 110));
+    };
+    if (note?.drawing) {
+      const image = new Image();
+      image.onload = () => context.drawImage(image, 0, 0, bounds.width, bounds.height);
+      image.src = note.drawing;
+    } else {
+      drawLegacyText();
     }
-  }, []);
-  const persistNotes = (next: WhiteboardNote[]) => {
-    setNotes(next);
-    try {
-      localStorage.setItem('learning-whiteboard-notes', JSON.stringify(next));
-    } catch (error) {
-      console.error('Whiteboard save error:', error);
-      window.alert('تعذر حفظ الملاحظات.');
-    }
+  }, [viewMode, editingNoteId, notes]);
+
+  const openNewNote = () => {
+    setEditingNoteId(crypto.randomUUID());
+    setViewMode('canvas');
   };
-  const saveDrawing = (canvas = canvasRef.current) => {
-    if (!canvas) return;
+  const openNote = (id: string) => {
+    setEditingNoteId(id);
+    setViewMode('canvas');
+  };
+  const returnToList = () => {
+    setViewMode('list');
+    setEditingNoteId(null);
+    isDrawingRef.current = false;
+    lastPointRef.current = null;
+  };
+  const saveNote = () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !editingNoteId) return;
     try {
       const drawing = canvas.toDataURL('image/png');
-      localStorage.setItem(drawingStorageKey, drawing);
-      savedDrawingRef.current = drawing;
+      const current = notes.find((note) => note.id === editingNoteId);
+      const saved: StickyNote = {
+        id: editingNoteId, drawing, text: current?.text ?? '', createdAt: current?.createdAt ?? Date.now(),
+      };
+      persistNotes(current
+        ? notes.map((note) => note.id === editingNoteId ? saved : note)
+        : [saved, ...notes]);
+      returnToList();
     } catch (error) {
       console.error('Whiteboard drawing save error:', error);
       window.alert('تعذر حفظ الرسم.');
     }
   };
-  const drawingPoint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  const deleteNote = (event: React.MouseEvent, id: string) => {
+    event.stopPropagation();
+    if (window.confirm('هل أنت متأكد من الحذف؟')) {
+      persistNotes(notes.filter((note) => note.id !== id));
+    }
+  };
+  const getPoint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
   const startDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     event.preventDefault();
     const canvas = event.currentTarget;
-    const point = drawingPoint(event);
     const context = canvas.getContext('2d');
     if (!context) return;
+    const point = getPoint(event);
     isDrawingRef.current = true;
     lastPointRef.current = point;
     canvas.setPointerCapture(event.pointerId);
-    context.globalCompositeOperation = eraserMode ? 'destination-out' : 'source-over';
+    context.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
     context.fillStyle = drawingColor;
     context.beginPath();
-    context.arc(point.x, point.y, eraserMode ? 12 : 2.2, 0, Math.PI * 2);
+    context.arc(point.x, point.y, tool === 'eraser' ? 12 : 2, 0, Math.PI * 2);
     context.fill();
   };
   const continueDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -1948,10 +1995,10 @@ function WhiteboardScreen() {
     event.preventDefault();
     const context = event.currentTarget.getContext('2d');
     if (!context) return;
-    const point = drawingPoint(event);
-    context.globalCompositeOperation = eraserMode ? 'destination-out' : 'source-over';
+    const point = getPoint(event);
+    context.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
     context.strokeStyle = drawingColor;
-    context.lineWidth = eraserMode ? 24 : 4;
+    context.lineWidth = tool === 'eraser' ? 24 : 4;
     context.lineCap = 'round';
     context.lineJoin = 'round';
     context.beginPath();
@@ -1960,140 +2007,119 @@ function WhiteboardScreen() {
     context.stroke();
     lastPointRef.current = point;
   };
-  const finishDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!isDrawingRef.current) return;
+  const finishDrawing = () => {
     isDrawingRef.current = false;
     lastPointRef.current = null;
-    const ratio = window.devicePixelRatio || 1;
-    event.currentTarget.getContext('2d')?.setTransform(ratio, 0, 0, ratio, 0, 0);
-    saveDrawing(event.currentTarget);
   };
-  const clearDrawing = () => {
+  const clearCanvas = () => {
     if (!window.confirm('هل أنت متأكد من مسح الرسم؟')) return;
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
     if (!canvas || !context) return;
     const ratio = window.devicePixelRatio || 1;
     context.clearRect(0, 0, canvas.width / ratio, canvas.height / ratio);
-    saveDrawing(canvas);
   };
-  const drawingColors = ['#173F35', '#D6A84F', '#789477', '#000000'];
-  const noteColors: Record<WhiteboardNote['color'], string> = {
-    yellow: '#FEF3C7',
-    green: '#DCFCE7',
-    blue: '#DBEAFE',
-    white: '#FFFDFA',
-  };
-  const addNote = () => persistNotes([
-    ...notes,
-    { id: crypto.randomUUID(), text: '', color: 'white', editing: true },
-  ]);
+  const palette = ['#173F35', '#D6A84F', '#789477', '#000000'];
+
+  if (viewMode === 'canvas') return <main className="screen" dir="rtl" style={{ height: '100dvh', minHeight: '100dvh', paddingBottom: 0, overflow: 'hidden' }}>
+    <div style={{ position: 'absolute', zIndex: 5, top: 'max(14px, env(safe-area-inset-top))', left: 16, right: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <button type="button" onClick={returnToList} className="flex items-center gap-2 rounded-full px-4 py-2 font-bold text-[#173F35]" style={{ background: '#fffdf8', boxShadow: '0 4px 16px rgba(23,63,53,.13)' }}>
+        <ChevronLeft size={18} /> رجوع
+      </button>
+      <button type="button" onClick={saveNote} className="flex items-center gap-2 rounded-full px-5 py-2 font-bold text-[#173F35]" style={{ background: '#D6A84F', boxShadow: '0 4px 16px rgba(23,63,53,.13)' }}>
+        <CheckCircle2 size={17} /> حفظ
+      </button>
+    </div>
+    <section
+      className="absolute overflow-hidden rounded-3xl"
+      aria-label="مساحة الرسم"
+      style={{
+        inset: '70px 14px 14px', background: '#F5F0E6', border: '1px solid rgba(120,148,119,.35)',
+        boxShadow: '0 22px 55px rgba(23,63,53,.22)',
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        aria-label="لوحة رسم"
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: 'transparent', touchAction: 'none', cursor: tool === 'eraser' ? 'cell' : 'crosshair' }}
+        onPointerDown={startDrawing}
+        onPointerMove={continueDrawing}
+        onPointerUp={finishDrawing}
+        onPointerCancel={finishDrawing}
+      />
+      <div
+        role="toolbar"
+        aria-label="أدوات الرسم"
+        style={{
+          position: 'absolute', zIndex: 3, right: 9, top: '50%', transform: 'translateY(-50%)',
+          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: 8,
+          borderRadius: 24, background: 'rgba(255,253,248,.94)', boxShadow: '0 8px 26px rgba(23,63,53,.18)',
+        }}
+      >
+        <button type="button" aria-label="قلم" aria-pressed={tool === 'pen'} onClick={() => setTool('pen')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'pen' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Pencil size={18} /></button>
+        <button type="button" aria-label="ممحاة" aria-pressed={tool === 'eraser'} onClick={() => setTool('eraser')} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: tool === 'eraser' ? '#D6A84F' : 'transparent', color: '#173F35' }}><Edit3 size={18} /></button>
+        <div style={{ width: 30, height: 1, background: 'rgba(23,63,53,.15)', margin: '2px 0' }} />
+        {palette.map((color) => <button
+          key={color}
+          type="button"
+          aria-label={`لون ${color}`}
+          aria-pressed={drawingColor === color}
+          onClick={() => { setDrawingColor(color); setTool('pen'); }}
+          style={{ width: 25, height: 25, padding: 0, flex: '0 0 auto', borderRadius: '50%', background: color, border: '2px solid #fffdf8', outline: drawingColor === color ? '2px solid #789477' : 'none' }}
+        />)}
+        <div style={{ width: 30, height: 1, background: 'rgba(23,63,53,.15)', margin: '2px 0' }} />
+        <button type="button" aria-label="مسح الرسم" onClick={clearCanvas} style={{ width: 40, height: 40, border: 0, borderRadius: 14, background: '#fae9e6', color: '#c24136' }}><Trash2 size={18} /></button>
+      </div>
+    </section>
+  </main>;
+
   return <main className="screen" dir="rtl">
     <ScreenHeader showBell={false} />
     <div className="page-wrap whiteboard-page">
       <div className="eyebrow">مساحة أفكارك</div>
-      <h1 className="page-title">السبورة</h1>
-      <p className="welcome-copy">ارسم واكتب أفكارك على مساحة واحدة.</p>
-      <section
-        className="relative mt-3 w-full overflow-hidden rounded-3xl border shadow-2xl"
-        aria-label="لوحة الرسم والملاحظات"
-        style={{
-          height: 'calc(100dvh - 300px)', minHeight: 220, maxHeight: 620,
-          borderColor: 'rgba(120,148,119,.35)', background: '#F5F0E6',
-          boxShadow: '0 24px 55px rgba(23,63,53,.2)',
-        }}
-      >
-        <canvas
-          ref={canvasRef}
-          aria-label="لوحة رسم تفاعلية"
-          className="absolute inset-0 h-full w-full"
-          style={{ touchAction: 'none', background: 'transparent', cursor: eraserMode ? 'cell' : 'crosshair' }}
-          onPointerDown={startDrawing}
-          onPointerMove={continueDrawing}
-          onPointerUp={finishDrawing}
-          onPointerCancel={finishDrawing}
-        />
-        {notes.length === 0 && <p className="pointer-events-none absolute inset-x-4 top-1/2 z-[2] -translate-y-1/2 text-center text-sm text-[#789477]">
-          ارسمي هنا أو أضيفي مربع نص من الشريط
-        </p>}
-        <div className="absolute inset-0 z-[3] overflow-y-auto p-3" style={{ pointerEvents: 'none' }}>
-          <div className="whiteboard-list mt-0" style={{ pointerEvents: 'none' }}>
-            {notes.map((note, index) => <article className="whiteboard-note-card" key={note.id} style={{
-              backgroundColor: `${noteColors[note.color]}e8`, backdropFilter: 'blur(4px)', pointerEvents: 'auto', position: 'relative',
-            }}>
-          <button
-            type="button"
-            aria-label={`حذف الملاحظة ${index + 1}`}
-            className="rounded-full bg-red-100 p-2 text-red-500"
-            style={{ position: 'absolute', top: 8, right: 8, minWidth: 36, minHeight: 36, display: 'grid', placeItems: 'center', zIndex: 4 }}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (window.confirm('هل أنت متأكد من حذف هذه الملاحظة؟')) {
-                persistNotes(notes.filter((item) => item.id !== note.id));
+      <h1 className="page-title">لوحة الأفكار</h1>
+      <p className="welcome-copy">ملاحظاتك ورسوماتك محفوظة في مكان واحد.</p>
+      {notes.length === 0
+        ? <div className="whiteboard-note-card mt-5 p-8 text-center text-[#789477]">لا توجد ملاحظات بعد. أضيفي أول ملاحظة من الزر الذهبي.</div>
+        : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))', gap: 18, padding: '18px 4px 110px' }}>
+          {notes.map((note, index) => <article
+            key={note.id}
+            role="button"
+            tabIndex={0}
+            aria-label={`فتح الملاحظة ${index + 1}`}
+            onClick={() => openNote(note.id)}
+            onKeyDown={(event) => {
+              if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault();
+                openNote(note.id);
               }
             }}
+            className="relative cursor-pointer overflow-hidden rounded-2xl border p-3 shadow-lg"
+            style={{
+              minHeight: 158, background: '#F5F0E6', borderColor: 'rgba(214,168,79,.5)',
+              boxShadow: '0 12px 24px rgba(23,63,53,.13)', transform: `rotate(${index % 2 ? 1.5 : -1.5}deg)`,
+            }}
           >
-            <Trash2 size={16} />
-          </button>
-          <textarea
-            className="whiteboard-notes"
-            style={{ paddingTop: 40 }}
-            value={note.text}
-            disabled={!note.editing}
-            onChange={(event) => setNotes((current) => current.map((item) => item.id === note.id ? { ...item, text: event.target.value } : item))}
-            placeholder="اكتب ملاحظتك هنا..."
-            aria-label={`ملاحظة ${index + 1}`}
-          />
-          <div className="whiteboard-note-toolbar">
-            <div className="whiteboard-note-colors" aria-label="لون التمييز">
-              {(Object.keys(noteColors) as WhiteboardNote['color'][]).map((color) => (
-                <button
-                  key={color}
-                  className="whiteboard-color-option"
-                  type="button"
-                  style={{ backgroundColor: noteColors[color], outline: note.color === color ? '2px solid #183D32' : undefined }}
-                  aria-label={`لون ${color}`}
-                  aria-pressed={note.color === color}
-                  onClick={() => persistNotes(notes.map((item) => item.id === note.id ? { ...item, color } : item))}
-                />
-              ))}
-            </div>
-            <div className="whiteboard-note-actions">
-              <button className="whiteboard-note-save" type="button" onClick={() => persistNotes(notes.map((item) => item.id === note.id ? { ...item, editing: false } : item))}>حفظ</button>
-              <button className="whiteboard-note-edit" type="button" onClick={() => setNotes((current) => current.map((item) => item.id === note.id ? { ...item, editing: true } : item))}>تعديل</button>
-              <button className="whiteboard-note-delete" type="button" onClick={() => persistNotes(notes.filter((item) => item.id !== note.id))}>حذف</button>
-            </div>
-          </div>
-        </article>)}
-          </div>
-        </div>
-      </section>
+            <button
+              type="button"
+              aria-label={`حذف الملاحظة ${index + 1}`}
+              onClick={(event) => deleteNote(event, note.id)}
+              className="rounded-full bg-red-100 p-2 text-red-500"
+              style={{ position: 'absolute', top: 8, right: 8, zIndex: 2, minWidth: 36, minHeight: 36, display: 'grid', placeItems: 'center' }}
+            ><Trash2 size={16} /></button>
+            {note.drawing
+              ? <img src={note.drawing} alt="" style={{ width: '100%', height: 130, objectFit: 'contain', marginTop: 10 }} />
+              : <p style={{ margin: '48px 4px 8px', color: '#173F35', fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{note.text || 'ملاحظة جديدة'}</p>}
+          </article>)}
+        </div>}
     </div>
-    <div
-      className="fixed left-1/2 z-20 flex -translate-x-1/2 items-center justify-between gap-1.5 rounded-full border px-2 py-2 shadow-2xl"
-      role="toolbar"
-      aria-label="أدوات السبورة"
-      style={{
-        bottom: 'calc(88px + env(safe-area-inset-bottom))', width: 'min(calc(100vw - 20px), 500px)',
-        borderColor: 'rgba(120,148,119,.32)', background: '#F5F0E6',
-        boxShadow: '0 16px 38px rgba(23,63,53,.25)', overflowX: 'auto',
-      }}
-    >
-      {drawingColors.map((color) => <button
-        key={color}
-        type="button"
-        aria-label={`لون القلم ${color}`}
-        aria-pressed={!eraserMode && drawingColor === color}
-        onClick={() => { setDrawingColor(color); setEraserMode(false); }}
-        style={{
-          width: 28, height: 28, flex: '0 0 auto', borderRadius: '50%', background: color,
-          border: '2px solid #F5F0E6', outline: !eraserMode && drawingColor === color ? '2px solid #789477' : 'none',
-        }}
-      />)}
-      <button type="button" aria-pressed={eraserMode} onClick={() => setEraserMode((value) => !value)} className="rounded-full px-2 py-2 text-xs font-bold text-[#173F35]" style={{ background: eraserMode ? '#D6A84F' : '#fff', flex: '0 0 auto' }}>ممحاة</button>
-      <button type="button" onClick={clearDrawing} className="rounded-full px-2 py-2 text-xs font-bold text-[#173F35]" style={{ background: '#fff', flex: '0 0 auto' }}>مسح</button>
-      <button type="button" onClick={addNote} className="flex items-center gap-1 rounded-full px-2 py-2 text-xs font-bold text-[#173F35]" style={{ background: '#D6A84F', flex: '0 0 auto' }}><Plus size={14} /> نص</button>
-    </div>
+    <button
+      type="button"
+      onClick={openNewNote}
+      aria-label="إضافة ملاحظة"
+      className="fixed z-20 grid place-items-center rounded-full text-[#173F35] shadow-2xl"
+      style={{ left: 22, bottom: 'calc(98px + env(safe-area-inset-bottom))', width: 58, height: 58, border: 0, background: '#D6A84F' }}
+    ><Plus size={28} /></button>
     <BottomNav />
   </main>;
 }
