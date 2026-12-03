@@ -17,7 +17,7 @@ import {
 
 const router: IRouter = Router();
 const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
-const FREE_GEMINI_FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
+const FREE_GEMINI_FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-1.5-flash"];
 const GEMINI_BUSY_MESSAGE = "الخادم مشغول حالياً، يرجى المحاولة بعد قليل.";
 const PDF_CMAP_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.296/cmaps/";
 const supabaseUrl = process.env.VITE_SUPABASE_URL;
@@ -176,7 +176,7 @@ async function callGeminiWithFallback(
         response?: { status?: unknown };
         message?: unknown;
       };
-      const status = Number(apiError?.status ?? apiError?.code ?? apiError?.response?.status);
+      const status = Number(apiError?.status ?? apiError?.response?.status ?? apiError?.code);
       const details = `${String(apiError?.message ?? error)} ${String(apiError?.status ?? "")} ${String(apiError?.code ?? "")}`;
       const shouldFallback = [404, 429, 503, 504].includes(status) ||
         controller.signal.aborted ||
