@@ -526,3 +526,9 @@ select[aria-label="اختر المادة للمحادثة"] {
 @media (min-width:700px) {
   body { background-color: var(--ivory); }
 }
+
+/* Match every Lucide icon to the Help icon's forest color and default 2px stroke. */
+svg.lucide {
+  color: var(--forest) !important;
+  stroke-width: 2 !important;
+}
