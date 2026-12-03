@@ -1854,7 +1854,8 @@ function TutorScreen() {
 
 function WhiteboardScreen() {
   type StickyNoteColor = '#FFF9C4' | '#FFD1DC' | '#B3E5FC' | '#C8E6C9' | '#E1BEE7';
-  type StickyNote = { id: string; drawing: string | null; text: string; createdAt: number; color: StickyNoteColor };
+  type CanvasTextElement = { id: string; text: string; x: number; y: number; color: string };
+  type StickyNote = { id: string; drawing: string | null; preview?: string; text: string; textElements?: CanvasTextElement[]; createdAt: number; color: StickyNoteColor };
   const notePalette: { color: StickyNoteColor; label: string }[] = [
     { color: '#FFF9C4', label: 'أصفر باستيل' },
     { color: '#FFD1DC', label: 'وردي باستيل' },
@@ -1869,11 +1870,13 @@ function WhiteboardScreen() {
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [draftNoteColor, setDraftNoteColor] = useState<StickyNoteColor>(defaultNoteColor);
   const [openPaletteNoteId, setOpenPaletteNoteId] = useState<string | null>(null);
+  const [textElements, setTextElements] = useState<CanvasTextElement[]>([]);
   const [drawingColor, setDrawingColor] = useState('#173F35');
   const [tool, setTool] = useState<'pen' | 'eraser' | 'highlighter' | 'text'>('pen');
   const [colorPickerTool, setColorPickerTool] = useState<'pen' | 'highlighter' | null>(null);
-  const [canvasTextInput, setCanvasTextInput] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [canvasTextInput, setCanvasTextInput] = useState<{ id: string; x: number; y: number; text: string; color: string } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textCanvasRef = useRef<HTMLCanvasElement>(null);
   const canvasTextInputRef = useRef<HTMLTextAreaElement>(null);
   const textCommitRef = useRef(false);
   const isDrawingRef = useRef(false);
@@ -1891,10 +1894,21 @@ function WhiteboardScreen() {
         if (!note || typeof note.id !== 'string') return [];
         const data = note as unknown as Record<string, unknown>;
         const validColor = notePalette.find((option) => option.color === data.color)?.color ?? defaultNoteColor;
+        const restoredTextElements = Array.isArray(data.textElements)
+          ? data.textElements.flatMap((element) => {
+            if (!element || typeof element !== 'object') return [];
+            const item = element as Record<string, unknown>;
+            if (typeof item.id !== 'string' || typeof item.text !== 'string' ||
+              typeof item.x !== 'number' || typeof item.y !== 'number' || typeof item.color !== 'string') return [];
+            return [{ id: item.id, text: item.text, x: item.x, y: item.y, color: item.color }];
+          })
+          : [];
         return [{
           id: note.id,
           drawing: typeof data.drawing === 'string' ? data.drawing : typeof data.image === 'string' ? data.image : null,
+          preview: typeof data.preview === 'string' ? data.preview : undefined,
           text: typeof data.text === 'string' ? data.text : '',
+          textElements: restoredTextElements,
           createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
           color: validColor,
         }];
@@ -1923,16 +1937,66 @@ function WhiteboardScreen() {
     }
   };
 
+  const wrapTextLines = (context: CanvasRenderingContext2D, text: string, maxWidth: number) => {
+    const result: string[] = [];
+    text.split('\n').forEach((paragraph) => {
+      if (!paragraph) {
+        result.push('');
+        return;
+      }
+      let line = '';
+      paragraph.split(/\s+/).forEach((word) => {
+        const candidate = line ? `${line} ${word}` : word;
+        if (line && context.measureText(candidate).width > maxWidth) {
+          result.push(line);
+          line = word;
+        } else {
+          line = candidate;
+        }
+      });
+      result.push(line);
+    });
+    return result;
+  };
+  const drawTextElements = (
+    context: CanvasRenderingContext2D,
+    elements: CanvasTextElement[],
+    canvasWidth: number,
+    skipId?: string,
+  ) => {
+    context.globalCompositeOperation = 'source-over';
+    context.globalAlpha = 1;
+    context.font = '20px Cairo, sans-serif';
+    context.textAlign = 'left';
+    context.textBaseline = 'top';
+    context.direction = 'ltr';
+    elements.forEach((element) => {
+      if (element.id === skipId) return;
+      context.fillStyle = element.color;
+      const maxWidth = Math.max(1, Math.min(220, canvasWidth - element.x - 8));
+      wrapTextLines(context, element.text, maxWidth).forEach((line, index) => {
+        context.fillText(line, element.x, element.y + index * 24, maxWidth);
+      });
+    });
+  };
+
   useEffect(() => {
     if (viewMode !== 'canvas') return;
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
     if (!canvas || !context) return;
+    const textCanvas = textCanvasRef.current;
+    const textContext = textCanvas?.getContext('2d');
     const ratio = window.devicePixelRatio || 1;
     const bounds = canvas.getBoundingClientRect();
     canvas.width = Math.max(1, Math.round(bounds.width * ratio));
     canvas.height = Math.max(1, Math.round(bounds.height * ratio));
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    if (textCanvas && textContext) {
+      textCanvas.width = canvas.width;
+      textCanvas.height = canvas.height;
+      textContext.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
     const note = notes.find((item) => item.id === editingNoteId);
     const drawLegacyText = () => {
       if (!note?.text || note.drawing) return;
@@ -1953,14 +2017,29 @@ function WhiteboardScreen() {
     }
   }, [viewMode, editingNoteId, notes]);
 
+  useEffect(() => {
+    if (viewMode !== 'canvas') return;
+    const canvas = canvasRef.current;
+    const textCanvas = textCanvasRef.current;
+    const context = textCanvas?.getContext('2d');
+    if (!canvas || !textCanvas || !context) return;
+    const ratio = window.devicePixelRatio || 1;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, textCanvas.width / ratio, textCanvas.height / ratio);
+    drawTextElements(context, textElements, canvas.clientWidth, canvasTextInput?.id);
+  }, [viewMode, textElements, canvasTextInput, wrapTextLines]);
+
   const openNewNote = () => {
     setEditingNoteId(crypto.randomUUID());
     setDraftNoteColor(defaultNoteColor);
+    setTextElements([]);
     setViewMode('canvas');
   };
   const openNote = (id: string) => {
+    const note = notes.find((item) => item.id === id);
     setEditingNoteId(id);
-    setDraftNoteColor(notes.find((note) => note.id === id)?.color ?? defaultNoteColor);
+    setDraftNoteColor(note?.color ?? defaultNoteColor);
+    setTextElements(note?.textElements ?? []);
     setViewMode('canvas');
   };
   const returnToList = () => {
@@ -1974,9 +2053,21 @@ function WhiteboardScreen() {
     if (!canvas || !editingNoteId) return;
     try {
       const drawing = canvas.toDataURL('image/png');
+      const previewCanvas = document.createElement('canvas');
+      previewCanvas.width = canvas.width;
+      previewCanvas.height = canvas.height;
+      const previewContext = previewCanvas.getContext('2d');
+      previewContext?.drawImage(canvas, 0, 0);
+      if (previewContext) {
+        const ratio = window.devicePixelRatio || 1;
+        previewContext.setTransform(ratio, 0, 0, ratio, 0, 0);
+        drawTextElements(previewContext, textElements, canvas.clientWidth);
+      }
+      const preview = previewContext ? previewCanvas.toDataURL('image/png') : drawing;
       const current = notes.find((note) => note.id === editingNoteId);
       const saved: StickyNote = {
-        id: editingNoteId, drawing, text: current?.text ?? '', createdAt: current?.createdAt ?? Date.now(),
+        id: editingNoteId, drawing, preview, text: current?.text ?? '', textElements,
+        createdAt: current?.createdAt ?? Date.now(),
         color: current?.color ?? draftNoteColor,
       };
       persistNotes(current
@@ -2059,15 +2150,39 @@ function WhiteboardScreen() {
     const rect = canvasRef.current?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
+  const findTextElementAt = (point: { x: number; y: number }) => {
+    const canvas = canvasRef.current;
+    const context = textCanvasRef.current?.getContext('2d');
+    if (!canvas || !context) return undefined;
+    context.font = '20px Cairo, sans-serif';
+    return [...textElements].reverse().find((element) => {
+      const maxWidth = Math.max(1, Math.min(220, canvas.clientWidth - element.x - 8));
+      const lines = wrapTextLines(context, element.text, maxWidth);
+      const width = Math.max(32, ...lines.map((line) => context.measureText(line).width));
+      return point.x >= element.x - 6 && point.x <= element.x + Math.min(width, maxWidth) + 8 &&
+        point.y >= element.y - 6 && point.y <= element.y + lines.length * 24 + 6;
+    });
+  };
   const startDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     event.preventDefault();
     const canvas = event.currentTarget;
     const context = canvas.getContext('2d');
     if (!context) return;
+    if (canvasTextInput) {
+      commitCanvasText();
+      return;
+    }
     const point = getPoint(event);
     if (tool === 'text') {
+      const existing = findTextElementAt(point);
       textCommitRef.current = false;
-      setCanvasTextInput({ ...point, text: '' });
+      setCanvasTextInput({
+        id: existing?.id ?? crypto.randomUUID(),
+        x: existing?.x ?? point.x,
+        y: existing?.y ?? point.y,
+        text: existing?.text ?? '',
+        color: existing?.color ?? drawingColor,
+      });
       return;
     }
     isDrawingRef.current = true;
@@ -2084,38 +2199,16 @@ function WhiteboardScreen() {
   const commitCanvasText = () => {
     if (!canvasTextInput || textCommitRef.current) return;
     textCommitRef.current = true;
-    const context = canvasRef.current?.getContext('2d');
-    if (context && canvasTextInput.text.trim()) {
-      context.globalCompositeOperation = 'source-over';
-      context.globalAlpha = 1.0;
-      context.fillStyle = drawingColor;
-      context.font = '20px Cairo, sans-serif';
-      context.textAlign = 'left';
-      context.textBaseline = 'top';
-      context.direction = 'ltr';
-      const lineHeight = 24;
-      const wrappedLines: string[] = [];
-      canvasTextInput.text.split('\n').forEach((paragraph) => {
-        if (!paragraph) {
-          wrappedLines.push('');
-          return;
-        }
-        let line = '';
-        paragraph.split(/\s+/).forEach((word) => {
-          const candidate = line ? `${line} ${word}` : word;
-          if (line && context.measureText(candidate).width > textInputWidth) {
-            wrappedLines.push(line);
-            line = word;
-          } else {
-            line = candidate;
-          }
-        });
-        wrappedLines.push(line);
-      });
-      wrappedLines.forEach((line, index) => {
-        context.fillText(line, canvasTextInput.x, canvasTextInput.y + index * lineHeight, textInputWidth);
-      });
-    }
+    const committed = canvasTextInput;
+    setTextElements((current) => {
+      if (!committed.text.trim()) return current.filter((element) => element.id !== committed.id);
+      const updated: CanvasTextElement = {
+        id: committed.id, text: committed.text, x: committed.x, y: committed.y, color: committed.color,
+      };
+      return current.some((element) => element.id === updated.id)
+        ? current.map((element) => element.id === updated.id ? updated : element)
+        : [...current, updated];
+    });
     resetCanvasContext();
     setCanvasTextInput(null);
   };
@@ -2149,6 +2242,12 @@ function WhiteboardScreen() {
     if (!canvas || !context) return;
     const ratio = window.devicePixelRatio || 1;
     context.clearRect(0, 0, canvas.width / ratio, canvas.height / ratio);
+    const textCanvas = textCanvasRef.current;
+    const textContext = textCanvas?.getContext('2d');
+    if (textCanvas && textContext) textContext.clearRect(0, 0, textCanvas.width / ratio, textCanvas.height / ratio);
+    textCommitRef.current = true;
+    setTextElements([]);
+    setCanvasTextInput(null);
   };
   const pickerColors = ['#173F35', '#D6A84F', '#789477', '#000000', '#4F86C6', '#C45A78', '#8B5E9E', '#E07A3F'];
   const canvasNoteColor = notes.find((note) => note.id === editingNoteId)?.color ?? draftNoteColor;
@@ -2178,11 +2277,17 @@ function WhiteboardScreen() {
       <canvas
         ref={canvasRef}
         aria-label="لوحة رسم"
+        tabIndex={0}
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: 'transparent', touchAction: 'none', cursor: tool === 'eraser' ? 'cell' : tool === 'text' ? 'text' : 'crosshair' }}
         onPointerDown={startDrawing}
         onPointerMove={continueDrawing}
         onPointerUp={finishDrawing}
         onPointerCancel={finishDrawing}
+      />
+      <canvas
+        ref={textCanvasRef}
+        aria-hidden="true"
+        style={{ position: 'absolute', zIndex: 1, inset: 0, width: '100%', height: '100%', pointerEvents: 'none', background: 'transparent' }}
       />
       {canvasTextInput && <textarea
         ref={canvasTextInputRef}
@@ -2190,12 +2295,6 @@ function WhiteboardScreen() {
         rows={textInputRows}
         value={canvasTextInput.text}
         onChange={(event) => setCanvasTextInput((current) => current ? { ...current, text: event.target.value } : current)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault();
-            commitCanvasText();
-          }
-        }}
         onBlur={commitCanvasText}
         dir="ltr"
         aria-label="النص المراد إضافته إلى الرسم"
@@ -2204,7 +2303,7 @@ function WhiteboardScreen() {
           position: 'absolute', zIndex: 4, left: canvasTextInput.x, top: canvasTextInput.y,
           width: textInputWidth, height: textInputHeight, minHeight: 28, maxHeight: Math.max(28, textInputCanvasHeight - canvasTextInput.y),
           margin: 0, padding: 0, border: 0, borderRadius: 0, outline: 'none', resize: 'none',
-          overflow: 'hidden', background: 'transparent', color: drawingColor, caretColor: drawingColor,
+          overflow: 'hidden', background: 'transparent', color: canvasTextInput.color, caretColor: canvasTextInput.color,
           boxShadow: 'none', fontFamily: 'Cairo, sans-serif', fontSize: 20, fontWeight: 'normal',
           lineHeight: '24px', textAlign: 'left', whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
         }}
@@ -2351,8 +2450,8 @@ function WhiteboardScreen() {
                 }}
               />)}
             </div>}
-            {note.drawing
-              ? <img src={note.drawing} alt="" style={{ width: '100%', height: 130, objectFit: 'contain', marginTop: 10 }} />
+            {note.preview || note.drawing
+              ? <img src={note.preview ?? note.drawing ?? undefined} alt="" style={{ width: '100%', height: 130, objectFit: 'contain', marginTop: 10 }} />
               : <p style={{ margin: '48px 4px 8px', color: '#173F35', fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{note.text || 'ملاحظة جديدة'}</p>}
           </article>)}
         </div>}
