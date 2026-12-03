@@ -1898,7 +1898,7 @@ function WhiteboardScreen() {
   };
   const reportWhiteboardError = (action: string, error: unknown) => {
     if (isMissingWhiteboardTable(error)) {
-      console.log('Supabase table whiteboard_notes is missing. Please create it with id, user_id, drawing, preview, text, text_elements, created_at, and color columns.');
+      console.log('Supabase table whiteboard_notes is missing. Please create it with id, user_id, content, and updated_at columns.');
       return;
     }
     console.error(`Whiteboard ${action} error:`, error);
@@ -1920,33 +1920,45 @@ function WhiteboardScreen() {
       }
       const { data, error } = await supabase
         .from('whiteboard_notes')
-        .select('id,drawing,preview,text,text_elements,created_at,color')
+        .select('id,user_id,content,updated_at')
         .eq('user_id', authData.user.id)
-        .order('created_at', { ascending: false });
+        .order('updated_at', { ascending: false });
       if (error) throw error;
       const restored: StickyNote[] = (data ?? []).flatMap((row) => {
         if (typeof row.id !== 'string') return [];
-        const restoredTextElements = Array.isArray(row.text_elements)
-          ? row.text_elements.flatMap((element: unknown) => {
+        let noteContent: Record<string, unknown> = {};
+        if (typeof row.content === 'string') {
+          try {
+            const parsed: unknown = JSON.parse(row.content);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              noteContent = parsed as Record<string, unknown>;
+            } else {
+              noteContent = { text: row.content };
+            }
+          } catch {
+            noteContent = { text: row.content };
+          }
+        } else if (row.content && typeof row.content === 'object' && !Array.isArray(row.content)) {
+          noteContent = row.content as Record<string, unknown>;
+        }
+        const restoredTextElements = Array.isArray(noteContent.text_elements)
+          ? noteContent.text_elements.flatMap((element: unknown) => {
             if (!element || typeof element !== 'object') return [];
             const item = element as Record<string, unknown>;
             if (typeof item.id !== 'string' || typeof item.text !== 'string' ||
-              typeof item.x !== 'number' || typeof item.y !== 'number' || typeof item.color !== 'string') return [];
-            return [{ id: item.id, text: item.text, x: item.x, y: item.y, color: item.color }];
+              typeof item.x !== 'number' || typeof item.y !== 'number') return [];
+            return [{ id: item.id, text: item.text, x: item.x, y: item.y, color: defaultNoteColor }];
           })
           : [];
-        const createdAt = typeof row.created_at === 'string' ? Date.parse(row.created_at) : Number.NaN;
-        const color = notePalette.some((option) => option.color === row.color)
-          ? row.color as StickyNoteColor
-          : defaultNoteColor;
+        const createdAt = typeof row.updated_at === 'string' ? Date.parse(row.updated_at) : Number.NaN;
         return [{
           id: row.id,
-          drawing: typeof row.drawing === 'string' ? row.drawing : null,
-          preview: typeof row.preview === 'string' ? row.preview : undefined,
-          text: typeof row.text === 'string' ? row.text : '',
+          drawing: typeof noteContent.drawing === 'string' ? noteContent.drawing : null,
+          preview: typeof noteContent.preview === 'string' ? noteContent.preview : undefined,
+          text: typeof noteContent.text === 'string' ? noteContent.text : '',
           textElements: restoredTextElements,
           createdAt: Number.isFinite(createdAt) ? createdAt : Date.now(),
-          color,
+          color: defaultNoteColor,
         }];
       });
       if (active) setNotes(restored);
@@ -2095,23 +2107,44 @@ function WhiteboardScreen() {
       if (authError) throw authError;
       if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
       const createdAt = current?.createdAt ?? Date.now();
-      const { error: saveError } = await supabase.from('whiteboard_notes').upsert({
-        id: editingNoteId,
+      const payload = {
         user_id: authData.user.id,
-        drawing,
-        preview,
-        text: current?.text ?? '',
-        text_elements: textElements,
-        created_at: new Date(createdAt).toISOString(),
-      }, { onConflict: 'id' });
-      if (saveError) throw saveError;
+        content: JSON.stringify({
+          drawing,
+          preview,
+          text: current?.text ?? '',
+          text_elements: textElements.map(({ id, text, x, y }) => ({ id, text, x, y })),
+        }),
+        updated_at: new Date().toISOString(),
+      };
+      console.log("SAVING TO SUPABASE:", payload);
+      let savedId: string;
+      if (current) {
+        const { data: updatedNote, error: saveError } = await supabase.from('whiteboard_notes')
+          .update(payload)
+          .eq('id', current.id)
+          .eq('user_id', authData.user.id)
+          .select('id')
+          .maybeSingle();
+        if (saveError) throw saveError;
+        if (!updatedNote) throw new Error('لم يتم العثور على الملاحظة.');
+        savedId = updatedNote.id;
+      } else {
+        const { data: insertedNote, error: saveError } = await supabase.from('whiteboard_notes')
+          .insert(payload)
+          .select('id')
+          .single();
+        if (saveError) throw saveError;
+        if (!insertedNote) throw new Error('تعذر إنشاء الملاحظة.');
+        savedId = insertedNote.id;
+      }
       const saved: StickyNote = {
-        id: editingNoteId, drawing, preview, text: current?.text ?? '', textElements,
+        id: savedId, drawing, preview, text: current?.text ?? '', textElements,
         createdAt,
         color: current?.color ?? draftNoteColor,
       };
-      setNotes((currentNotes) => currentNotes.some((note) => note.id === editingNoteId)
-        ? currentNotes.map((note) => note.id === editingNoteId ? saved : note)
+      setNotes((currentNotes) => currentNotes.some((note) => note.id === current?.id)
+        ? currentNotes.map((note) => note.id === current?.id ? saved : note)
         : [saved, ...currentNotes]);
       returnToList();
     } catch (error) {
@@ -2139,26 +2172,10 @@ function WhiteboardScreen() {
       reportWhiteboardError('delete', error);
     }
   };
-  const updateNoteColor = async (event: React.MouseEvent, id: string, color: StickyNoteColor) => {
+  const updateNoteColor = (event: React.MouseEvent, id: string, color: StickyNoteColor) => {
     event.stopPropagation();
-    try {
-      if (!supabase) throw new Error('إعدادات الاتصال غير مكتملة.');
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError) throw authError;
-      if (!authData.user) throw new Error('يرجى تسجيل الدخول مجدداً.');
-      const { data: updatedNote, error } = await supabase.from('whiteboard_notes')
-        .update({ color })
-        .eq('id', id)
-        .eq('user_id', authData.user.id)
-        .select('id')
-        .maybeSingle();
-      if (error) throw error;
-      if (!updatedNote) throw new Error('لم يتم العثور على الملاحظة.');
-      setNotes((current) => current.map((note) => note.id === id ? { ...note, color } : note));
-      setOpenPaletteNoteId(null);
-    } catch (error) {
-      reportWhiteboardError('update color', error);
-    }
+    setNotes((current) => current.map((note) => note.id === id ? { ...note, color } : note));
+    setOpenPaletteNoteId(null);
   };
   const resetCanvasContext = () => {
     const context = canvasRef.current?.getContext('2d');
