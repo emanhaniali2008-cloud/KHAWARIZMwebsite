@@ -1854,8 +1854,13 @@ function TutorScreen() {
 
 function WhiteboardScreen() {
   type StickyNoteColor = '#FFF9C4' | '#FFD1DC' | '#B3E5FC' | '#C8E6C9' | '#E1BEE7';
-  type CanvasTextElement = { id: string; text: string; x: number; y: number; color: string };
+  type CanvasTextElement = { id: string; text: string; x: number; y: number; color: string; maxWidth?: number };
   type StickyNote = { id: string; drawing: string | null; preview?: string; text: string; textElements?: CanvasTextElement[]; createdAt: number; color: StickyNoteColor };
+  const CANVAS_TEXT_FONT_FAMILY = 'Cairo, sans-serif';
+  const CANVAS_TEXT_FONT_SIZE = 20;
+  const CANVAS_TEXT_FONT_WEIGHT = 400;
+  const CANVAS_TEXT_LINE_HEIGHT = 24;
+  const CANVAS_TEXT_FONT = `${CANVAS_TEXT_FONT_WEIGHT} ${CANVAS_TEXT_FONT_SIZE}px ${CANVAS_TEXT_FONT_FAMILY}`;
   const notePalette: { color: StickyNoteColor; label: string }[] = [
     { color: '#FFF9C4', label: 'أصفر باستيل' },
     { color: '#FFD1DC', label: 'وردي باستيل' },
@@ -1874,7 +1879,7 @@ function WhiteboardScreen() {
   const [drawingColor, setDrawingColor] = useState('#173F35');
   const [tool, setTool] = useState<'pen' | 'eraser' | 'highlighter' | 'text'>('pen');
   const [colorPickerTool, setColorPickerTool] = useState<'pen' | 'highlighter' | null>(null);
-  const [canvasTextInput, setCanvasTextInput] = useState<{ id: string; x: number; y: number; text: string; color: string } | null>(null);
+  const [canvasTextInput, setCanvasTextInput] = useState<{ id: string; x: number; y: number; text: string; color: string; maxWidth: number } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textCanvasRef = useRef<HTMLCanvasElement>(null);
   const canvasTextInputRef = useRef<HTMLTextAreaElement>(null);
@@ -1900,7 +1905,10 @@ function WhiteboardScreen() {
             const item = element as Record<string, unknown>;
             if (typeof item.id !== 'string' || typeof item.text !== 'string' ||
               typeof item.x !== 'number' || typeof item.y !== 'number' || typeof item.color !== 'string') return [];
-            return [{ id: item.id, text: item.text, x: item.x, y: item.y, color: item.color }];
+            return [{
+              id: item.id, text: item.text, x: item.x, y: item.y, color: item.color,
+              maxWidth: typeof item.maxWidth === 'number' ? item.maxWidth : undefined,
+            }];
           })
           : [];
         return [{
@@ -1938,6 +1946,8 @@ function WhiteboardScreen() {
   };
 
   const wrapTextLines = (context: CanvasRenderingContext2D, text: string, maxWidth: number) => {
+    context.font = CANVAS_TEXT_FONT;
+    context.direction = 'rtl';
     const result: string[] = [];
     text.split('\n').forEach((paragraph) => {
       if (!paragraph) {
@@ -1966,16 +1976,16 @@ function WhiteboardScreen() {
   ) => {
     context.globalCompositeOperation = 'source-over';
     context.globalAlpha = 1;
-    context.font = '20px Cairo, sans-serif';
-    context.textAlign = 'left';
+    context.font = CANVAS_TEXT_FONT;
+    context.textAlign = 'right';
     context.textBaseline = 'top';
-    context.direction = 'ltr';
+    context.direction = 'rtl';
     elements.forEach((element) => {
       if (element.id === skipId) return;
       context.fillStyle = element.color;
-      const maxWidth = Math.max(1, Math.min(220, canvasWidth - element.x - 8));
+      const maxWidth = Math.max(1, Math.min(element.maxWidth ?? 220, canvasWidth - element.x - 8));
       wrapTextLines(context, element.text, maxWidth).forEach((line, index) => {
-        context.fillText(line, element.x, element.y + index * 24, maxWidth);
+        context.fillText(line, element.x + maxWidth, element.y + index * CANVAS_TEXT_LINE_HEIGHT, maxWidth);
       });
     });
   };
@@ -2154,13 +2164,15 @@ function WhiteboardScreen() {
     const canvas = canvasRef.current;
     const context = textCanvasRef.current?.getContext('2d');
     if (!canvas || !context) return undefined;
-    context.font = '20px Cairo, sans-serif';
+    context.font = CANVAS_TEXT_FONT;
+    context.direction = 'rtl';
     return [...textElements].reverse().find((element) => {
-      const maxWidth = Math.max(1, Math.min(220, canvas.clientWidth - element.x - 8));
+      const maxWidth = Math.max(1, Math.min(element.maxWidth ?? 220, canvas.clientWidth - element.x - 8));
       const lines = wrapTextLines(context, element.text, maxWidth);
       const width = Math.max(32, ...lines.map((line) => context.measureText(line).width));
-      return point.x >= element.x - 6 && point.x <= element.x + Math.min(width, maxWidth) + 8 &&
-        point.y >= element.y - 6 && point.y <= element.y + lines.length * 24 + 6;
+      return point.x >= element.x + maxWidth - Math.min(width, maxWidth) - 8 &&
+        point.x <= element.x + maxWidth + 8 &&
+        point.y >= element.y - 6 && point.y <= element.y + lines.length * CANVAS_TEXT_LINE_HEIGHT + 6;
     });
   };
   const startDrawing = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -2175,6 +2187,10 @@ function WhiteboardScreen() {
     const point = getPoint(event);
     if (tool === 'text') {
       const existing = findTextElementAt(point);
+      const maxWidth = Math.max(1, Math.min(
+        existing?.maxWidth ?? 220,
+        canvas.clientWidth - (existing?.x ?? point.x) - 8,
+      ));
       textCommitRef.current = false;
       setCanvasTextInput({
         id: existing?.id ?? crypto.randomUUID(),
@@ -2182,6 +2198,7 @@ function WhiteboardScreen() {
         y: existing?.y ?? point.y,
         text: existing?.text ?? '',
         color: existing?.color ?? drawingColor,
+        maxWidth,
       });
       return;
     }
@@ -2203,7 +2220,8 @@ function WhiteboardScreen() {
     setTextElements((current) => {
       if (!committed.text.trim()) return current.filter((element) => element.id !== committed.id);
       const updated: CanvasTextElement = {
-        id: committed.id, text: committed.text, x: committed.x, y: committed.y, color: committed.color,
+        id: committed.id, text: committed.text, x: committed.x, y: committed.y,
+        color: committed.color, maxWidth: committed.maxWidth,
       };
       return current.some((element) => element.id === updated.id)
         ? current.map((element) => element.id === updated.id ? updated : element)
@@ -2253,9 +2271,17 @@ function WhiteboardScreen() {
   const canvasNoteColor = notes.find((note) => note.id === editingNoteId)?.color ?? draftNoteColor;
   const textInputCanvasWidth = canvasRef.current?.clientWidth ?? 240;
   const textInputCanvasHeight = canvasRef.current?.clientHeight ?? 240;
-  const textInputWidth = Math.max(32, Math.min(220, textInputCanvasWidth - (canvasTextInput?.x ?? 0) - 8));
-  const textInputRows = Math.max(1, Math.min(8, canvasTextInput?.text.split('\n').length ?? 1));
-  const textInputHeight = Math.max(28, Math.min(textInputRows * 24 + 4, textInputCanvasHeight - (canvasTextInput?.y ?? 0) - 8));
+  const MAX_TEXT_WIDTH = canvasTextInput
+    ? Math.max(1, Math.min(canvasTextInput.maxWidth, textInputCanvasWidth - canvasTextInput.x - 8))
+    : Math.max(1, Math.min(220, textInputCanvasWidth - 8));
+  const textMeasureContext = textCanvasRef.current?.getContext('2d') ?? null;
+  const textInputRows = canvasTextInput && textMeasureContext
+    ? Math.max(1, Math.min(8, wrapTextLines(textMeasureContext, canvasTextInput.text, MAX_TEXT_WIDTH).length))
+    : 1;
+  const textInputHeight = Math.max(
+    CANVAS_TEXT_LINE_HEIGHT + 4,
+    Math.min(textInputRows * CANVAS_TEXT_LINE_HEIGHT + 4, textInputCanvasHeight - (canvasTextInput?.y ?? 0) - 8),
+  );
 
   if (viewMode === 'canvas') return <main className="screen" dir="rtl" style={{ height: '100dvh', minHeight: '100dvh', paddingBottom: 0, overflow: 'hidden' }}>
     <div style={{ position: 'absolute', zIndex: 5, top: 'max(14px, env(safe-area-inset-top))', left: 16, right: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -2296,16 +2322,17 @@ function WhiteboardScreen() {
         value={canvasTextInput.text}
         onChange={(event) => setCanvasTextInput((current) => current ? { ...current, text: event.target.value } : current)}
         onBlur={commitCanvasText}
-        dir="ltr"
+        dir="rtl"
         aria-label="النص المراد إضافته إلى الرسم"
         placeholder=""
         style={{
           position: 'absolute', zIndex: 4, left: canvasTextInput.x, top: canvasTextInput.y,
-          width: textInputWidth, height: textInputHeight, minHeight: 28, maxHeight: Math.max(28, textInputCanvasHeight - canvasTextInput.y),
+          width: MAX_TEXT_WIDTH, maxWidth: MAX_TEXT_WIDTH, height: textInputHeight,
+          minHeight: CANVAS_TEXT_LINE_HEIGHT + 4, maxHeight: Math.max(CANVAS_TEXT_LINE_HEIGHT + 4, textInputCanvasHeight - canvasTextInput.y),
           margin: 0, padding: 0, border: 0, borderRadius: 0, outline: 'none', resize: 'none',
           overflow: 'hidden', background: 'transparent', color: canvasTextInput.color, caretColor: canvasTextInput.color,
-          boxShadow: 'none', fontFamily: 'Cairo, sans-serif', fontSize: 20, fontWeight: 'normal',
-          lineHeight: '24px', textAlign: 'left', whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
+          boxShadow: 'none', fontFamily: CANVAS_TEXT_FONT_FAMILY, fontSize: CANVAS_TEXT_FONT_SIZE, fontWeight: CANVAS_TEXT_FONT_WEIGHT,
+          lineHeight: `${CANVAS_TEXT_LINE_HEIGHT}px`, textAlign: 'right', whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
         }}
       />}
       <div
