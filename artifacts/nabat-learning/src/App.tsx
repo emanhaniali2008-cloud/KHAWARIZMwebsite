@@ -153,8 +153,8 @@ function requestMapLessons(subjectId: string, text: string, accessToken: string)
 
 const navigation: { label: string; route: string; icon: LucideIcon; key: string }[] = [
   { label: 'المكتبة', route: '/', icon: Library, key: 'library' },
-  { label: 'المساعد', route: '/tutor', icon: MessageSquare, key: 'tutor' },
   { label: 'السبورة', route: '/whiteboard', icon: Edit3, key: 'whiteboard' },
+  { label: 'المساعد', route: '/tutor', icon: MessageSquare, key: 'tutor' },
   { label: 'ملفي', route: '/profile', icon: User, key: 'profile' },
 ];
 
@@ -529,10 +529,10 @@ function LibraryScreen() {
             </Link>
             <div className="subject-actions">
               <button className="subject-edit subject-add-source" type="button" aria-label={`إضافة ملف إلى ${document.title}`} disabled={uploading} onClick={() => void openPdfPicker(document.id)}>
-                <Plus size={14} />
+                <Plus size={14} strokeWidth={2} className="text-[#173F35]" />
               </button>
               <button className="subject-edit" type="button" aria-label="تعديل اسم المادة" onClick={() => void renameDocument(document)}>
-                <Pencil size={14} />
+                <Pencil size={14} strokeWidth={2} className="text-[#173F35]" />
               </button>
               <button
                 className="subject-delete"
@@ -540,7 +540,7 @@ function LibraryScreen() {
                 aria-label={`حذف ${document.title}`}
                 disabled={deletingId === document.id}
                 onClick={() => deleteDocument(document)}
-              ><Trash2 size={14} /></button>
+              ><Trash2 size={14} strokeWidth={2} className="text-[#173F35]" /></button>
             </div>
           </div>
         ))}
@@ -2898,6 +2898,7 @@ function App() {
         <Route path="/profile" element={<ProfileScreen />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <BottomNav />
     </div>
   </BrowserRouter>;
 }
