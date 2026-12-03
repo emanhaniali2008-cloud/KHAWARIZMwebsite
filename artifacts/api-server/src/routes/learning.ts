@@ -17,7 +17,7 @@ import {
 
 const router: IRouter = Router();
 const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
-const FREE_GEMINI_FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-2.0-flash"];
+const FREE_GEMINI_FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
 const GEMINI_BUSY_MESSAGE = "الخادم مشغول حالياً، يرجى المحاولة بعد قليل.";
 const PDF_CMAP_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.296/cmaps/";
 const supabaseUrl = process.env.VITE_SUPABASE_URL;
