@@ -1874,7 +1874,7 @@ function WhiteboardScreen() {
   const [colorPickerTool, setColorPickerTool] = useState<'pen' | 'highlighter' | null>(null);
   const [canvasTextInput, setCanvasTextInput] = useState<{ x: number; y: number; text: string } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const canvasTextInputRef = useRef<HTMLInputElement>(null);
+  const canvasTextInputRef = useRef<HTMLTextAreaElement>(null);
   const textCommitRef = useRef(false);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
@@ -2090,7 +2090,31 @@ function WhiteboardScreen() {
       context.globalAlpha = 1.0;
       context.fillStyle = drawingColor;
       context.font = '20px Cairo, sans-serif';
-      context.fillText(canvasTextInput.text, canvasTextInput.x, canvasTextInput.y);
+      context.textAlign = 'left';
+      context.textBaseline = 'top';
+      context.direction = 'ltr';
+      const lineHeight = 24;
+      const wrappedLines: string[] = [];
+      canvasTextInput.text.split('\n').forEach((paragraph) => {
+        if (!paragraph) {
+          wrappedLines.push('');
+          return;
+        }
+        let line = '';
+        paragraph.split(/\s+/).forEach((word) => {
+          const candidate = line ? `${line} ${word}` : word;
+          if (line && context.measureText(candidate).width > textInputWidth) {
+            wrappedLines.push(line);
+            line = word;
+          } else {
+            line = candidate;
+          }
+        });
+        wrappedLines.push(line);
+      });
+      wrappedLines.forEach((line, index) => {
+        context.fillText(line, canvasTextInput.x, canvasTextInput.y + index * lineHeight, textInputWidth);
+      });
     }
     resetCanvasContext();
     setCanvasTextInput(null);
@@ -2130,13 +2154,9 @@ function WhiteboardScreen() {
   const canvasNoteColor = notes.find((note) => note.id === editingNoteId)?.color ?? draftNoteColor;
   const textInputCanvasWidth = canvasRef.current?.clientWidth ?? 240;
   const textInputCanvasHeight = canvasRef.current?.clientHeight ?? 240;
-  const textInputWidth = Math.max(100, Math.min(220, textInputCanvasWidth - 16));
-  const textInputLeft = canvasTextInput
-    ? Math.max(8, Math.min(canvasTextInput.x, textInputCanvasWidth - textInputWidth - 8))
-    : 8;
-  const textInputTop = canvasTextInput
-    ? Math.max(8, Math.min(canvasTextInput.y, textInputCanvasHeight - 48))
-    : 8;
+  const textInputWidth = Math.max(32, Math.min(220, textInputCanvasWidth - (canvasTextInput?.x ?? 0) - 8));
+  const textInputRows = Math.max(1, Math.min(8, canvasTextInput?.text.split('\n').length ?? 1));
+  const textInputHeight = Math.max(28, Math.min(textInputRows * 24 + 4, textInputCanvasHeight - (canvasTextInput?.y ?? 0) - 8));
 
   if (viewMode === 'canvas') return <main className="screen" dir="rtl" style={{ height: '100dvh', minHeight: '100dvh', paddingBottom: 0, overflow: 'hidden' }}>
     <div style={{ position: 'absolute', zIndex: 5, top: 'max(14px, env(safe-area-inset-top))', left: 16, right: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -2164,26 +2184,29 @@ function WhiteboardScreen() {
         onPointerUp={finishDrawing}
         onPointerCancel={finishDrawing}
       />
-      {canvasTextInput && <input
+      {canvasTextInput && <textarea
         ref={canvasTextInputRef}
-        type="text"
         autoFocus
+        rows={textInputRows}
         value={canvasTextInput.text}
         onChange={(event) => setCanvasTextInput((current) => current ? { ...current, text: event.target.value } : current)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') {
+          if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
             commitCanvasText();
           }
         }}
         onBlur={commitCanvasText}
+        dir="ltr"
         aria-label="النص المراد إضافته إلى الرسم"
-        placeholder="اكتب..."
+        placeholder=""
         style={{
-          position: 'absolute', zIndex: 4, left: textInputLeft, top: textInputTop, width: textInputWidth,
-          padding: '2px 4px', border: 0, borderBottom: `1px dashed ${drawingColor}`, borderRadius: 0,
-          outline: 'none', background: 'transparent', color: drawingColor, caretColor: drawingColor,
-          boxShadow: 'none', fontSize: 20,
+          position: 'absolute', zIndex: 4, left: canvasTextInput.x, top: canvasTextInput.y,
+          width: textInputWidth, height: textInputHeight, minHeight: 28, maxHeight: Math.max(28, textInputCanvasHeight - canvasTextInput.y),
+          margin: 0, padding: 0, border: 0, borderRadius: 0, outline: 'none', resize: 'none',
+          overflow: 'hidden', background: 'transparent', color: drawingColor, caretColor: drawingColor,
+          boxShadow: 'none', fontFamily: 'Cairo, sans-serif', fontSize: 20, fontWeight: 'normal',
+          lineHeight: '24px', textAlign: 'left', whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
         }}
       />}
       <div
