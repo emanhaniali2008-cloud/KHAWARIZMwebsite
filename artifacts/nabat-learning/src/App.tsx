@@ -9,6 +9,7 @@ import { type Session } from '@supabase/supabase-js';
 import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg';
 import loginBackground from '../../../attached_assets/0_file_0000000005c48211af24b7fffbd27438_1796145686413.png';
 import supabase from '@/lib/supabase.js';
+import CustomModal from './components/CustomModal';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
 type TutorDocument = { id: string; title: string; extracted_text: string | null };
@@ -29,6 +30,12 @@ const lessonGenerationPromises = new Map<string, Promise<MapLesson[]>>();
 const unreadablePdfTextError = 'تعذر قراءة النص العربي من الملف. يرجى التأكد من أن الملف نصي وليس صورة.';
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : JSON.stringify(error) || String(error);
+let customModalHandler: ((message: string) => void) | null = null;
+const pendingCustomModalMessages: string[] = [];
+function showCustomModal(message: string) {
+  if (customModalHandler) customModalHandler(message);
+  else pendingCustomModalMessages.push(message);
+}
 
 function assertReadablePdfText(text: string) {
   const looksGarbled = /�/.test(text) ||
@@ -259,19 +266,19 @@ function LibraryScreen() {
   const openPdfPicker = async (targetSubjectId?: string) => {
     setUploadTargetSubjectId(targetSubjectId ?? null);
     if (!supabase) {
-      window.alert('إعدادات تسجيل الدخول غير مكتملة.');
+      showCustomModal('إعدادات تسجيل الدخول غير مكتملة.');
       return;
     }
     try {
       const { data, error } = await supabase.auth.getUser();
       if (error) throw error;
       if (!data.user) {
-        window.alert('يرجى تسجيل الدخول أولاً.');
+        showCustomModal('يرجى تسجيل الدخول أولاً.');
         return;
       }
       fileInput.current?.click();
     } catch {
-      window.alert('تعذر التحقق من الحساب. حاول تسجيل الدخول مجدداً.');
+      showCustomModal('تعذر التحقق من الحساب. حاول تسجيل الدخول مجدداً.');
     }
   };
 
@@ -283,7 +290,7 @@ function LibraryScreen() {
     if (files.some((file) => !/\.pdf$/i.test(file.name))) {
       const message = 'نوع الملف غير مدعوم. يرجى رفع ملفات PDF فقط.';
       setUploadError(message);
-      window.alert(message);
+      showCustomModal(message);
       return;
     }
     setUploading(true);
@@ -294,7 +301,7 @@ function LibraryScreen() {
         console.warn('API wake-up ping failed:', error);
       });
       if (!supabase) {
-        window.alert('إعدادات تسجيل الدخول غير مكتملة.');
+        showCustomModal('إعدادات تسجيل الدخول غير مكتملة.');
         return;
       }
       const { data: authData, error: authError } = await supabase.auth.getUser();
@@ -389,7 +396,7 @@ function LibraryScreen() {
           console.error(`Upload failed for ${file.name}:`, error);
           const message = getErrorMessage(error);
           if (message.includes('limit_reached')) {
-            window.alert('لقد وصلت للحد الأقصى لرفع الملفات اليوم (3 ملفات).');
+            showCustomModal('لقد وصلت للحد الأقصى لرفع الملفات اليوم (3 ملفات).');
             limitReached = true;
             break;
           }
@@ -399,7 +406,7 @@ function LibraryScreen() {
         }
       }
       if (batchError && !limitReached) {
-        window.alert(batchError);
+        showCustomModal(batchError);
         setUploadError(batchError);
       }
     } catch (error) {
@@ -414,7 +421,7 @@ function LibraryScreen() {
             : message && message !== 'Failed to fetch'
               ? message
               : 'تعذر رفع الملف. قد يكون الملف كبيراً جداً أو الخادم مشغولاً. يرجى المحاولة مرة أخرى.';
-      window.alert(visibleError);
+      showCustomModal(visibleError);
       if (!message.includes('limit_reached')) setUploadError(visibleError);
     } finally {
       setUploadProgress('');
@@ -425,7 +432,7 @@ function LibraryScreen() {
   const continueToQuiz = async () => {
     if (!pendingQuiz || !studyLanguage) return;
     if (!supabase) {
-      window.alert('إعدادات الاتصال غير مكتملة.');
+      showCustomModal('إعدادات الاتصال غير مكتملة.');
       return;
     }
     setSavingStudyLanguage(true);
@@ -445,7 +452,7 @@ function LibraryScreen() {
       setPendingQuiz(null);
     } catch (error) {
       console.error('Study language save error:', error);
-      window.alert(`تعذر حفظ لغة الدراسة: ${getErrorMessage(error)}`);
+      showCustomModal(`تعذر حفظ لغة الدراسة: ${getErrorMessage(error)}`);
     } finally {
       setSavingStudyLanguage(false);
     }
@@ -454,7 +461,7 @@ function LibraryScreen() {
   const deleteDocument = async (document: { id: string; title: string }) => {
     if (!window.confirm('هل أنت متأكد من حذف هذه المادة؟')) return;
     if (!supabase) {
-      window.alert('إعدادات الاتصال غير مكتملة.');
+      showCustomModal('إعدادات الاتصال غير مكتملة.');
       return;
     }
     const originalIndex = documents.findIndex((item) => item.id === document.id);
@@ -478,7 +485,7 @@ function LibraryScreen() {
         restored.splice(Math.min(originalIndex, restored.length), 0, document);
         return restored;
       });
-      window.alert(`تعذر حذف المادة: ${getErrorMessage(error)}`);
+      showCustomModal(`تعذر حذف المادة: ${getErrorMessage(error)}`);
     } finally {
       setDeletingId(null);
     }
@@ -506,7 +513,7 @@ function LibraryScreen() {
       setDocuments((current) => current.map((item) =>
         item.id === document.id ? { ...item, title: document.title } : item
       ));
-      window.alert(`تعذر تعديل اسم المادة: ${getErrorMessage(error)}`);
+      showCustomModal(`تعذر تعديل اسم المادة: ${getErrorMessage(error)}`);
     }
   };
 
@@ -756,7 +763,7 @@ function MapScreen() {
   const deleteLesson = async (lesson: MapLesson) => {
     if (!window.confirm('هل أنت متأكد من حذف هذا الدرس؟')) return;
     if (!supabase || !subjectId) {
-      window.alert('إعدادات الاتصال غير مكتملة.');
+      showCustomModal('إعدادات الاتصال غير مكتملة.');
       return;
     }
     const previousLessons = lessons;
@@ -778,7 +785,7 @@ function MapScreen() {
       console.error('Lesson delete error:', error);
       saveLessons(previousLessons, sourceId);
       setCompletedLessons(previousCompleted);
-      window.alert(`تعذر حذف الدرس: ${getErrorMessage(error)}`);
+      showCustomModal(`تعذر حذف الدرس: ${getErrorMessage(error)}`);
     }
   };
 
@@ -925,7 +932,7 @@ function ReelsScreen() {
     const generate = async () => {
       const text = (await loadDocumentText(routeState?.subjectId)).trim();
       if (!text) {
-        window.alert('الرجاء رفع مادة أولاً');
+        showCustomModal('الرجاء رفع مادة أولاً');
         navigate(returnTo, { replace: true });
         return;
       }
@@ -1302,7 +1309,7 @@ function QuizScreen() {
     const generate = async () => {
       const text = (await loadDocumentText(routeState?.document_id ?? routeState?.subjectId)).trim();
       if (!text) {
-        window.alert('الرجاء رفع مادة أولاً');
+        showCustomModal('الرجاء رفع مادة أولاً');
         navigate(routeState?.from ?? '/', { replace: true });
         return;
       }
@@ -1394,7 +1401,7 @@ function QuizScreen() {
       setSubmitted(true);
     } catch (cause) {
       console.error('Progress save error:', cause);
-      window.alert(`تعذر حفظ التقدم: ${getErrorMessage(cause)}`);
+      showCustomModal(`تعذر حفظ التقدم: ${getErrorMessage(cause)}`);
     } finally {
       setBusy(false);
     }
@@ -1638,7 +1645,7 @@ function TutorScreen() {
         item.session_id === session.session_id ? { ...item, title: session.title } : item
       ));
       if (activeSessionId === session.session_id) setActiveSessionTitle(session.title);
-      window.alert('تعذر تعديل اسم المحادثة. حاول مرة أخرى.');
+      showCustomModal('تعذر تعديل اسم المحادثة. حاول مرة أخرى.');
     } finally {
       setSessionActionId('');
     }
@@ -1674,7 +1681,7 @@ function TutorScreen() {
         setActiveSessionTitle(session.title);
         setMessages(previousMessages);
       }
-      window.alert('تعذر حذف المحادثة. حاول مرة أخرى.');
+      showCustomModal('تعذر حذف المحادثة. حاول مرة أخرى.');
     } finally {
       setSessionActionId('');
     }
@@ -1948,7 +1955,7 @@ function WhiteboardScreen() {
       localStorage.setItem(notesStorageKey, JSON.stringify(next));
     } catch (error) {
       console.error('Whiteboard notes save error:', error);
-      window.alert('تعذر حفظ الملاحظات.');
+      showCustomModal('تعذر حفظ الملاحظات.');
     }
   };
 
@@ -2098,7 +2105,7 @@ function WhiteboardScreen() {
       returnToList();
     } catch (error) {
       console.error('Whiteboard drawing save error:', error);
-      window.alert('تعذر حفظ الرسم.');
+      showCustomModal('تعذر حفظ الرسم.');
     }
   };
   const deleteNote = (event: React.MouseEvent, id: string) => {
@@ -2671,7 +2678,7 @@ function ProfileScreen() {
       setProfileName(fullName || nextName);
     } catch (error) {
       console.error(error);
-      window.alert('تعذر تحديث الاسم. حاول مرة أخرى.');
+      showCustomModal('تعذر تحديث الاسم. حاول مرة أخرى.');
     }
   };
 
@@ -2689,7 +2696,7 @@ function ProfileScreen() {
       navigate('/', { replace: true });
     } catch (error) {
       console.error('Profile sign-out error:', error);
-      window.alert('تعذر تسجيل الخروج. حاول مرة أخرى.');
+      showCustomModal('تعذر تسجيل الخروج. حاول مرة أخرى.');
     } finally {
       setSigningOut(false);
     }
@@ -2858,6 +2865,16 @@ function AuthScreen() {
 function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [modalConfig, setModalConfig] = useState({ isOpen: false, message: '' });
+
+  useEffect(() => {
+    const presentModal = (message: string) => setModalConfig({ isOpen: true, message });
+    customModalHandler = presentModal;
+    pendingCustomModalMessages.splice(0).forEach(presentModal);
+    return () => {
+      if (customModalHandler === presentModal) customModalHandler = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!supabase) {
@@ -2883,24 +2900,32 @@ function App() {
     };
   }, []);
 
-  if (!authReady) return <main className="auth-screen" dir="rtl"><section className="auth-card">جارٍ التحقق من الحساب...</section></main>;
-  if (!session) return <AuthScreen />;
+  const modal = <CustomModal
+    isOpen={modalConfig.isOpen}
+    message={modalConfig.message}
+    onClose={() => setModalConfig({ isOpen: false, message: '' })}
+  />;
+  if (!authReady) return <><main className="auth-screen" dir="rtl"><section className="auth-card">جارٍ التحقق من الحساب...</section></main>{modal}</>;
+  if (!session) return <><AuthScreen />{modal}</>;
 
-  return <BrowserRouter>
-    <div className="app-shell">
-      <Routes>
-        <Route path="/" element={<LibraryScreen />} />
-        <Route path="/map/:subjectId" element={<MapScreen />} />
-        <Route path="/reels" element={<ReelsScreen />} />
-        <Route path="/quiz" element={<QuizScreen />} />
-        <Route path="/tutor" element={<TutorScreen />} />
-        <Route path="/whiteboard" element={<WhiteboardScreen />} />
-        <Route path="/profile" element={<ProfileScreen />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-      <BottomNav />
-    </div>
-  </BrowserRouter>;
+  return <>
+    <BrowserRouter>
+      <div className="app-shell">
+        <Routes>
+          <Route path="/" element={<LibraryScreen />} />
+          <Route path="/map/:subjectId" element={<MapScreen />} />
+          <Route path="/reels" element={<ReelsScreen />} />
+          <Route path="/quiz" element={<QuizScreen />} />
+          <Route path="/tutor" element={<TutorScreen />} />
+          <Route path="/whiteboard" element={<WhiteboardScreen />} />
+          <Route path="/profile" element={<ProfileScreen />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        <BottomNav />
+      </div>
+    </BrowserRouter>
+    {modal}
+  </>;
 }
 
 export default App;
