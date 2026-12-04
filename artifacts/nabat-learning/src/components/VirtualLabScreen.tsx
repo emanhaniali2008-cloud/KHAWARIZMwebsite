@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { DragEvent, FormEvent, KeyboardEvent } from 'react';
-import { ArrowLeft, Battery, Check, Crosshair, Lightbulb, Move3D, RotateCcw, Scissors, Sparkles, Wrench } from 'lucide-react';
+import { ArrowLeft, Battery, Check, Crosshair, Lightbulb, Move3D, RotateCcw, Scissors, Sparkles, Wrench, X } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import './VirtualLabScreen.css';
 
@@ -39,6 +39,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
   const [placedTools, setPlacedTools] = useState<PlacedTool[]>([]);
   const [draggingTool, setDraggingTool] = useState<ToolKind | null>(null);
   const [nextToolId, setNextToolId] = useState(1);
+  const [viewportOpen, setViewportOpen] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -233,31 +234,43 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
               <div className="vlab-bin-note"><span className="vlab-note-dot" />اختر الأدوات المناسبة للتجربة</div>
             </aside>
 
-            <div className="vlab-lab-bay">
-              <section className="vlab-viewport-panel" aria-label="منظور النموذج ثلاثي الأبعاد">
-                <div className="vlab-table-meta">
-                  <span><Move3D size={14} /> منظور ثلاثي الأبعاد</span>
-                  <span>اسحب للتدوير · مرّر للتقريب</span>
-                </div>
-                <div className="vlab-viewport" data-testid="status-3d-viewport">
-                  <div className="vlab-viewport-label"><span className="vlab-live-dot" /> النموذج جاهز للفحص</div>
-                  <Suspense fallback={<div className="vlab-canvas-fallback" aria-busy="true" data-testid="status-3d-loading">جارٍ تجهيز المنظور ثلاثي الأبعاد</div>}>
-                    <Lab3DScene />
-                  </Suspense>
-                  <div className="vlab-viewport-corner">K · LAB <span>01</span></div>
-                </div>
-              </section>
+            <div className={`vlab-lab-bay ${viewportOpen ? 'has-floating-viewport' : 'viewport-is-closed'}`}>
+              {viewportOpen ? (
+                <section className="vlab-viewport-panel" aria-label="منظور النموذج ثلاثي الأبعاد">
+                  <div className="vlab-table-meta">
+                    <span><Move3D size={14} /> منظور ثلاثي الأبعاد</span>
+                    <span>اسحب للتدوير · مرّر للتقريب</span>
+                  </div>
+                  <div className="vlab-viewport" data-testid="status-3d-viewport">
+                    <div className="vlab-viewport-label"><span className="vlab-live-dot" /> النموذج جاهز للفحص</div>
+                    <button type="button" className="vlab-viewport-close" onClick={() => setViewportOpen(false)} aria-label="إغلاق نافذة المنظور ثلاثي الأبعاد" title="إغلاق المنظور">
+                      <X size={15} />
+                    </button>
+                    <Suspense fallback={<div className="vlab-canvas-fallback" aria-busy="true" data-testid="status-3d-loading">جارٍ تجهيز المنظور ثلاثي الأبعاد</div>}>
+                      <Lab3DScene />
+                    </Suspense>
+                    <div className="vlab-viewport-corner">K · LAB <span>01</span></div>
+                  </div>
+                </section>
+              ) : (
+                <button type="button" className="vlab-viewport-reopen" onClick={() => setViewportOpen(true)} aria-label="إعادة فتح المنظور ثلاثي الأبعاد">
+                  <Move3D size={15} /><span>إظهار المنظور</span>
+                </button>
+              )}
 
               <section className={`vlab-drop-workspace ${draggingTool ? 'is-dragging' : ''}`} aria-label="مساحة الأدوات">
                 <div className="vlab-workspace-heading">
                   <div><span className="vlab-workspace-index">02</span><strong>مساحة العمل</strong></div>
-                  <span className="vlab-workspace-hint">أفلت الأدوات هنا</span>
+                  <span className="vlab-workspace-hint">{selectedTool ? 'المس المساحة لإضافة الأداة' : 'أفلت الأدوات هنا'}</span>
                 </div>
                 <div
                   className="vlab-drop-zone"
                   onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }}
                   onDrop={handleDrop}
-                  onClick={() => { if (selectedTool) placeTool(selectedTool); }}
+                  onClick={() => {
+                    if (selectedTool) placeTool(selectedTool);
+                    onSimulationSuccess('تم تجهيز الأداة في مساحة العمل');
+                  }}
                   onKeyDown={handleWorkbenchKey}
                   role="region"
                   tabIndex={0}
