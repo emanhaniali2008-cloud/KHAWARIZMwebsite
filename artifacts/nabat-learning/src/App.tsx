@@ -2894,9 +2894,20 @@ function AuthScreen() {
         alt=""
         aria-hidden="true"
       />
-      <div style={{ position: 'absolute', zIndex: 10, left: '69%', top: '0%', width: 64, height: 64, clipPath: 'circle(47% at 50% 50%)' }}>
-        <img src="/IMG-20261125-WA0033(1).jpg" alt="Logo" className="w-16 h-16 object-contain mx-auto mix-blend-multiply" />
+      <div style={{ position: 'absolute', zIndex: 10, left: '69%', top: '-0.5%' }}>
+        <img
+          src="/IMG-20261125-WA0033(1).jpg"
+          alt="Logo"
+          className="w-24 h-24 object-contain mx-auto mix-blend-screen"
+          style={{ transform: 'scale(.7)', transformOrigin: 'top left', mixBlendMode: 'screen', clipPath: 'circle(47% at 50% 50%)' }}
+        />
       </div>
+      <div style={{
+        position: 'absolute', zIndex: 2, left: '54%', top: '31.8%', width: '42%', height: '2.5%',
+        display: 'grid', placeItems: 'center', overflow: 'hidden',
+        background: '#F4E7CB', color: '#2E3E2D', fontSize: 'clamp(7px, 2vw, 9px)',
+        whiteSpace: 'nowrap', textAlign: 'center',
+      }}>Join KHAWARIZM and start learning smarter</div>
       <form className="auth-overlay-form relative w-full h-full" onSubmit={submit} aria-label={mode === 'signup' ? 'Create Your Account' : 'Log In'}>
         <label className="sr-only" htmlFor="auth-email">Username</label>
         <input
