@@ -2894,6 +2894,12 @@ function AuthScreen() {
         alt=""
         aria-hidden="true"
       />
+      <img
+        src={logo}
+        alt="Khawarizm Logo"
+        className="absolute z-10 h-14 w-14 object-contain"
+        style={{ left: '69%', top: '1.4%', clipPath: 'circle(47% at 50% 50%)' }}
+      />
       <form className="auth-overlay-form relative w-full h-full" onSubmit={submit} aria-label={mode === 'signup' ? 'Create Your Account' : 'Log In'}>
         <label className="sr-only" htmlFor="auth-email">Username</label>
         <input
