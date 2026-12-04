@@ -2894,9 +2894,6 @@ function AuthScreen() {
         alt=""
         aria-hidden="true"
       />
-      <div style={{ position: 'absolute', zIndex: 10, left: '73%', top: '4%' }}>
-        <BookOpen className="w-10 h-10 text-[#D6A84F] mx-auto" />
-      </div>
       <div dir="ltr" style={{
         position: 'absolute', zIndex: 2, left: '54%', top: '10.7%', width: '42%', height: '4.5%',
         display: 'grid', placeItems: 'center', overflow: 'hidden', whiteSpace: 'nowrap',
