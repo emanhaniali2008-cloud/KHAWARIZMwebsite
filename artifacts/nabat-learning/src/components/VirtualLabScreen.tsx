@@ -1,20 +1,60 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { DragEvent, FormEvent, KeyboardEvent } from 'react';
-import { Canvas } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
-import { ArrowLeft, Battery, Check, FlaskConical, Lightbulb, Move3D, RotateCcw, Scissors, Sparkles, Wrench, X } from 'lucide-react';
+import { ArrowLeft, Battery, Check, FlaskConical, Keyboard, Lightbulb, Move3D, RotateCcw, Scissors, Sparkles, Wrench, X } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import './VirtualLabScreen.css';
 
 type Subject = { id: string; title: string };
 type ToolKind = string;
 type PlacedTool = { id: number; kind: string };
+type ModelCategory = 'medical' | 'engineering' | 'computer_science' | 'chemistry' | 'physics' | 'biology' | 'astronomy' | 'general';
+
+const MODEL_LIBRARY = {
+  medical: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/heart.glb',
+  engineering: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/gear.glb',
+  computer_science: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/cpu.glb',
+  chemistry: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/flask.glb',
+  physics: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/atom.glb',
+  biology: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/cell.glb',
+  astronomy: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/planet.glb',
+  general: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/box.glb',
+} satisfies Record<ModelCategory, string>;
+
+const isModelCategory = (value: unknown): value is ModelCategory =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(MODEL_LIBRARY, value);
+
+const LazyLabCanvas = lazy(async () => {
+  const [{ Canvas }, { OrbitControls, useGLTF }] = await Promise.all([
+    import('@react-three/fiber'),
+    import('@react-three/drei'),
+  ]);
+  function LibraryModel({ category }: { category: ModelCategory }) {
+    const { scene } = useGLTF(MODEL_LIBRARY[category]);
+    return <primitive object={scene} scale={1.5} />;
+  }
+  return {
+    default: function LabCanvas({ category }: { category: ModelCategory }) {
+      return (
+        <Canvas dpr={[1, 1.5]} camera={{ position: [3.3, 2.6, 4.4], fov: 42 }}>
+          <ambientLight intensity={1.2} />
+          <directionalLight position={[4, 6, 5]} intensity={1.8} />
+          <Suspense fallback={null}>
+            <LibraryModel category={category} />
+          </Suspense>
+          <OrbitControls autoRotate />
+        </Canvas>
+      );
+    },
+  };
+});
 
 type VirtualLabScreenProps = {
   onSimulationSuccess: (message: string) => void;
 };
 
-const toolIcon = (title: string) => {
+const getToolIcon = (title: string) => {
+  const normalized = title.toLowerCase();
+  if (normalized.includes('حاسوب') || normalized.includes('كمبيوتر') || normalized.includes('keyboard') || normalized.includes('لوحة مفاتيح')) return Keyboard;
   if (title.includes('بطارية')) return Battery;
   if (title.includes('مفك') || title.includes('مفتاح')) return Wrench;
   if (title.includes('مشرط')) return Scissors;
@@ -37,6 +77,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
   const [dynamicTools, setDynamicTools] = useState<string[]>([]);
   const [toolsLoading, setToolsLoading] = useState(false);
   const [toolsError, setToolsError] = useState('');
+  const [modelCategory, setModelCategory] = useState<ModelCategory>('general');
   const [selectedTool, setSelectedTool] = useState<string | null>(null);
   const [placedTools, setPlacedTools] = useState<PlacedTool[]>([]);
   const [draggingTool, setDraggingTool] = useState<string | null>(null);
@@ -86,6 +127,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
       setToolsLoading(true);
       setToolsError('');
       setDynamicTools([]);
+      setModelCategory('general');
       try {
         if (!supabase) throw new Error('اتصال المكتبة غير متاح حالياً.');
         const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
@@ -117,18 +159,24 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
           throw new Error(typeof payloadRecord.error === 'string' ? payloadRecord.error : 'تعذر تجهيز أدوات المختبر.');
         }
         const toolsResult = Array.isArray(payload) ? payload : payloadRecord.tools;
+        const category = payloadRecord.category;
         const generatedTools = Array.isArray(toolsResult)
           ? toolsResult.map((tool) => typeof tool === 'string' ? tool.trim() : '')
           : [];
         if (
           generatedTools.length !== 4 ||
           generatedTools.some((tool) => !tool) ||
-          new Set(generatedTools).size !== 4
-        ) throw new Error('لم يتم استلام أربع أدوات صالحة.');
-        if (active) setDynamicTools(generatedTools);
+          new Set(generatedTools).size !== 4 ||
+          !isModelCategory(category)
+        ) throw new Error('لم يتم استلام أدوات أو فئة نموذج صالحة.');
+        if (active) {
+          setDynamicTools(generatedTools);
+          setModelCategory(category);
+        }
       } catch (error) {
         if (active) {
           setDynamicTools([]);
+          setModelCategory('general');
           setToolsError(error instanceof Error ? error.message : 'تعذر تجهيز أدوات المختبر.');
         }
       } finally {
@@ -274,7 +322,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
               {toolsError && <p className="vlab-bin-hint" role="alert">{toolsError}</p>}
               <div className="vlab-parts-list">
                 {dynamicTools.map((tool, index) => {
-                  const Icon = toolIcon(tool);
+                  const Icon = getToolIcon(tool);
                   const isPlaced = placedTools.some((placed) => placed.kind === tool);
                   return (
                     <button
@@ -314,15 +362,9 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
                     <button type="button" className="vlab-viewport-close" onClick={() => setViewportOpen(false)} aria-label="إغلاق نافذة المنظور ثلاثي الأبعاد" title="إغلاق المنظور">
                       <X size={15} />
                     </button>
-                    <Canvas dpr={[1, 1.5]} camera={{ position: [3.3, 2.6, 4.4], fov: 42 }}>
-                      <ambientLight intensity={1.2} />
-                      <directionalLight position={[4, 6, 5]} intensity={1.8} />
-                      <mesh>
-                        <boxGeometry args={[1, 1, 1]} />
-                        <meshStandardMaterial color="#173F35" />
-                      </mesh>
-                      <OrbitControls autoRotate />
-                    </Canvas>
+                    <Suspense fallback={null}>
+                      <LazyLabCanvas category={modelCategory} />
+                    </Suspense>
                     <div className="vlab-viewport-corner">K · LAB <span>01</span></div>
                   </div>
                 </section>
@@ -354,7 +396,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
                   {placedTools.length > 0 && (
                     <div className="vlab-placed-tools" data-testid="status-tools-placed" aria-live="polite">
                       {placedTools.map((placed) => {
-                        const Icon = toolIcon(placed.kind);
+                        const Icon = getToolIcon(placed.kind);
                         return (
                           <div className="vlab-placed-tool" key={placed.id} data-testid={`placed-tool-${placed.id}`}>
                             <span className="vlab-placed-tool-icon"><Icon size={22} /></span>
