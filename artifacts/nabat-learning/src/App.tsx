@@ -2894,16 +2894,8 @@ function AuthScreen() {
         alt=""
         aria-hidden="true"
       />
-      <div style={{
-        position: 'absolute', zIndex: 10, left: '69%', top: '-0.4%', width: 61, height: 61,
-        overflow: 'hidden', borderRadius: '50%', background: '#153820',
-      }}>
-        <img
-          src="/IMG-20261125-WA0033(1).jpg"
-          alt="Logo"
-          className="w-20 h-20 object-contain mx-auto mix-blend-multiply"
-          style={{ transform: 'scale(.76)', transformOrigin: 'top left', clipPath: 'circle(47% at 50% 50%)' }}
-        />
+      <div style={{ position: 'absolute', zIndex: 10, left: '73%', top: '4%' }}>
+        <BookOpen className="w-10 h-10 text-[#D6A84F] mx-auto" />
       </div>
       <div dir="ltr" style={{
         position: 'absolute', zIndex: 2, left: '54%', top: '10.7%', width: '42%', height: '4.5%',
