@@ -2894,14 +2894,23 @@ function AuthScreen() {
         alt=""
         aria-hidden="true"
       />
-      <div style={{ position: 'absolute', zIndex: 10, left: '69%', top: '-0.5%' }}>
+      <div style={{
+        position: 'absolute', zIndex: 10, left: '69%', top: '-0.4%', width: 61, height: 61,
+        overflow: 'hidden', borderRadius: '50%', background: '#153820',
+      }}>
         <img
           src="/IMG-20261125-WA0033(1).jpg"
           alt="Logo"
-          className="w-24 h-24 object-contain mx-auto mix-blend-screen"
-          style={{ transform: 'scale(.7)', transformOrigin: 'top left', mixBlendMode: 'screen', clipPath: 'circle(47% at 50% 50%)' }}
+          className="w-20 h-20 object-contain mx-auto mix-blend-multiply"
+          style={{ transform: 'scale(.76)', transformOrigin: 'top left', clipPath: 'circle(47% at 50% 50%)' }}
         />
       </div>
+      <div dir="ltr" style={{
+        position: 'absolute', zIndex: 2, left: '54%', top: '10.7%', width: '42%', height: '4.5%',
+        display: 'grid', placeItems: 'center', overflow: 'hidden', whiteSpace: 'nowrap',
+        background: '#193A23', color: '#F5E6C5', fontSize: 'clamp(12px, 3.7vw, 16px)',
+        fontWeight: 700, textAlign: 'center',
+      }}>KHAWARIZM | خوارزم</div>
       <div style={{
         position: 'absolute', zIndex: 2, left: '54%', top: '31.8%', width: '42%', height: '2.5%',
         display: 'grid', placeItems: 'center', overflow: 'hidden',
