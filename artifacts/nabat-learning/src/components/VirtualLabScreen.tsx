@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { ArrowLeft, Battery, CircuitBoard, Cpu, FlaskConical, HardDrive, Keyboard, Lightbulb, MemoryStick, Scissors, Sparkles, Wrench, X } from 'lucide-react';
+import { ArrowLeft, Battery, BoxSelect, CircuitBoard, Cpu, FlaskConical, HardDrive, Keyboard, Lightbulb, MemoryStick, Scissors, Sparkles, Wrench, X } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import './VirtualLabScreen.css';
 
@@ -9,18 +9,21 @@ const MODEL_LIBRARY = {
   cpu: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/BoomBox/glTF-Binary/BoomBox.glb',
   heart: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Duck/glTF-Binary/Duck.glb',
   engine: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Avocado/glTF-Binary/Avocado.glb',
-  default: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Box/glTF-Binary/Box.glb',
 } as const;
 
-type ModelKeyword = keyof typeof MODEL_LIBRARY;
+const KNOWN_MODELS = ['heart', 'engine', 'brain', 'motherboard', 'cpu'] as const;
+type ModelKeyword = typeof KNOWN_MODELS[number];
+type LibraryModelKeyword = keyof typeof MODEL_LIBRARY;
 const AI_CATEGORIES = ['medical', 'engineering', 'computer_science', 'chemistry', 'physics', 'biology', 'astronomy', 'general'] as const;
 type AICategory = typeof AI_CATEGORIES[number];
 const isAICategory = (value: unknown): value is AICategory =>
   typeof value === 'string' && AI_CATEGORIES.some((category) => category === value);
 const isModelKeyword = (value: unknown): value is ModelKeyword =>
-  typeof value === 'string' && Object.prototype.hasOwnProperty.call(MODEL_LIBRARY, value);
-const getModelKeyword = (category: AICategory): ModelKeyword =>
-  category === 'medical' ? 'heart' : category === 'engineering' ? 'engine' : category === 'computer_science' ? 'cpu' : 'default';
+  typeof value === 'string' && KNOWN_MODELS.some((keyword) => keyword === value);
+const isLibraryModelKeyword = (value: ModelKeyword): value is LibraryModelKeyword =>
+  Object.prototype.hasOwnProperty.call(MODEL_LIBRARY, value);
+const getModelKeyword = (category: AICategory): ModelKeyword | null =>
+  category === 'medical' ? 'heart' : category === 'engineering' ? 'engine' : category === 'computer_science' ? 'cpu' : null;
 
 function FallbackBox() {
   return (
@@ -48,11 +51,51 @@ const LazyLabCanvas = lazy(async () => {
     import('@react-three/fiber'),
     import('@react-three/drei'),
   ]);
-  function LibraryModel({ keyword }: { keyword: ModelKeyword }) {
+  function LibraryModel({ keyword }: { keyword: LibraryModelKeyword }) {
     const { scene } = useGLTF(MODEL_LIBRARY[keyword], true, true, (loader) => {
       loader.setCrossOrigin('anonymous');
     });
     return <primitive object={scene} scale={2} />;
+  }
+  function ProceduralModel({ keyword }: { keyword: Exclude<ModelKeyword, LibraryModelKeyword> }) {
+    if (keyword === 'brain') {
+      return (
+        <group>
+          <mesh position={[-0.35, 0, 0]}>
+            <sphereGeometry args={[0.68, 24, 18]} />
+            <meshStandardMaterial color="#D6A84F" roughness={0.45} />
+          </mesh>
+          <mesh position={[0.35, 0, 0]}>
+            <sphereGeometry args={[0.68, 24, 18]} />
+            <meshStandardMaterial color="#D6A84F" roughness={0.45} />
+          </mesh>
+          <mesh position={[0, -0.42, 0]}>
+            <sphereGeometry args={[0.42, 20, 16]} />
+            <meshStandardMaterial color="#C58E3D" roughness={0.5} />
+          </mesh>
+        </group>
+      );
+    }
+    return (
+      <group>
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <boxGeometry args={[2.2, 1.5, 0.12]} />
+          <meshStandardMaterial color="#173F35" metalness={0.35} roughness={0.5} />
+        </mesh>
+        <mesh position={[0, 0.14, 0]}>
+          <boxGeometry args={[0.72, 0.28, 0.48]} />
+          <meshStandardMaterial color="#D6A84F" metalness={0.6} roughness={0.3} />
+        </mesh>
+        <mesh position={[-0.68, 0.12, 0.35]}>
+          <boxGeometry args={[0.36, 0.22, 0.3]} />
+          <meshStandardMaterial color="#789477" metalness={0.35} roughness={0.45} />
+        </mesh>
+        <mesh position={[0.7, 0.12, -0.34]}>
+          <boxGeometry args={[0.36, 0.22, 0.3]} />
+          <meshStandardMaterial color="#789477" metalness={0.35} roughness={0.45} />
+        </mesh>
+      </group>
+    );
   }
   return {
     default: function LabCanvas({ keyword }: { keyword: ModelKeyword }) {
@@ -66,7 +109,9 @@ const LazyLabCanvas = lazy(async () => {
           <directionalLight position={[10, 10, 10]} intensity={2} />
           <ModelErrorBoundary fallback={<FallbackBox />}>
             <Suspense fallback={<FallbackBox />}>
-              <LibraryModel keyword={keyword} />
+              {isLibraryModelKeyword(keyword)
+                ? <LibraryModel keyword={keyword} />
+                : <ProceduralModel keyword={keyword} />}
             </Suspense>
           </ModelErrorBoundary>
           <OrbitControls autoRotate enableZoom enablePan />
@@ -103,7 +148,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
   const [dynamicTools, setDynamicTools] = useState<string[]>([]);
   const [toolsLoading, setToolsLoading] = useState(false);
   const [toolsError, setToolsError] = useState('');
-  const [modelKeyword, setModelKeyword] = useState<ModelKeyword>('default');
+  const [modelKeyword, setModelKeyword] = useState<ModelKeyword | null>(null);
   const [selectedTool, setSelectedTool] = useState<string | null>(null);
   const selectedSubjectId = selectedSubject?.id;
 
@@ -149,7 +194,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
       setToolsLoading(true);
       setToolsError('');
       setDynamicTools([]);
-      setModelKeyword('default');
+       setModelKeyword(null);
       try {
         if (!supabase) throw new Error('اتصال المكتبة غير متاح حالياً.');
         const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
@@ -189,17 +234,19 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
         if (
           generatedTools.length !== 4 ||
           generatedTools.some((tool) => !tool) ||
-          new Set(generatedTools).size !== 4 ||
-          (!isAICategory(category) && !isModelKeyword(responseKeyword))
-        ) throw new Error('لم يتم استلام أدوات أو فئة نموذج صالحة.');
+          new Set(generatedTools).size !== 4
+        ) throw new Error('لم يتم استلام أدوات صالحة.');
         if (active) {
           setDynamicTools(generatedTools);
-          setModelKeyword(isModelKeyword(responseKeyword) ? responseKeyword : getModelKeyword(category as AICategory));
+          const keyword = typeof responseKeyword === 'string'
+            ? (isModelKeyword(responseKeyword) ? responseKeyword : null)
+            : (isAICategory(category) ? getModelKeyword(category) : null);
+          setModelKeyword(keyword);
         }
       } catch (error) {
         if (active) {
           setDynamicTools([]);
-          setModelKeyword('default');
+          setModelKeyword(null);
           setToolsError(error instanceof Error ? error.message : 'تعذر تجهيز أدوات المختبر.');
         }
       } finally {
@@ -232,11 +279,35 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
           background: '#1a1a1a',
         }}
       >
-        <ModelErrorBoundary key={modelKeyword} fallback={null}>
-          <Suspense fallback={null}>
-            <LazyLabCanvas keyword={modelKeyword} />
-          </Suspense>
-        </ModelErrorBoundary>
+        {modelKeyword ? (
+          <ModelErrorBoundary key={modelKeyword} fallback={null}>
+            <Suspense fallback={null}>
+              <LazyLabCanvas keyword={modelKeyword} />
+            </Suspense>
+          </ModelErrorBoundary>
+        ) : (
+          <div
+            role="status"
+            dir="rtl"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'grid',
+              placeContent: 'center',
+              justifyItems: 'center',
+              gap: 12,
+              padding: '24px 24px 112px',
+              textAlign: 'center',
+              color: '#173F35',
+              pointerEvents: 'none',
+            }}
+          >
+            <BoxSelect size={48} strokeWidth={1.6} style={{ color: '#789477' }} />
+            <p style={{ maxWidth: 420, margin: 0, padding: '18px 22px', borderRadius: 20, background: '#F5F0E6', fontSize: 19, fontWeight: 700, lineHeight: 1.7 }}>
+              عذراً، لا يتوفر نموذج ثلاثي الأبعاد لهذا الدرس حالياً.
+            </p>
+          </div>
+        )}
         <header
           style={{
             position: 'absolute',
