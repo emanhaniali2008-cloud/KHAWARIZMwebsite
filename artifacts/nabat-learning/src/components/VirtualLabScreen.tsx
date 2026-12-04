@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import type { DragEvent, FormEvent, KeyboardEvent } from 'react';
+import { Component, lazy, Suspense, useEffect, useState } from 'react';
+import type { DragEvent, FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { ArrowLeft, Battery, Check, FlaskConical, Keyboard, Lightbulb, Move3D, RotateCcw, Scissors, Sparkles, Wrench, X } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import './VirtualLabScreen.css';
@@ -7,21 +7,41 @@ import './VirtualLabScreen.css';
 type Subject = { id: string; title: string };
 type ToolKind = string;
 type PlacedTool = { id: number; kind: string };
-type ModelCategory = 'medical' | 'engineering' | 'computer_science' | 'chemistry' | 'physics' | 'biology' | 'astronomy' | 'general';
-
 const MODEL_LIBRARY = {
-  medical: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/heart.glb',
-  engineering: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/gear.glb',
-  computer_science: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/cpu.glb',
-  chemistry: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/flask.glb',
-  physics: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/atom.glb',
-  biology: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/cell.glb',
-  astronomy: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/planet.glb',
-  general: 'https://vazxmixjsiawhamofees.supabase.co/storage/v1/object/public/models/box.glb',
-} satisfies Record<ModelCategory, string>;
+  medical: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Duck/glTF-Binary/Duck.glb',
+  engineering: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Avocado/glTF-Binary/Avocado.glb',
+  computer_science: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/BoomBox/glTF-Binary/BoomBox.glb',
+  default: 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Box/glTF-Binary/Box.glb',
+} as const;
 
-const isModelCategory = (value: unknown): value is ModelCategory =>
-  typeof value === 'string' && Object.prototype.hasOwnProperty.call(MODEL_LIBRARY, value);
+type ModelCategory = keyof typeof MODEL_LIBRARY;
+const AI_CATEGORIES = ['medical', 'engineering', 'computer_science', 'chemistry', 'physics', 'biology', 'astronomy', 'general'] as const;
+type AICategory = typeof AI_CATEGORIES[number];
+const isAICategory = (value: unknown): value is AICategory =>
+  typeof value === 'string' && AI_CATEGORIES.some((category) => category === value);
+const getModelCategory = (category: AICategory): ModelCategory =>
+  category === 'medical' || category === 'engineering' || category === 'computer_science' ? category : 'default';
+
+function FallbackBox() {
+  return (
+    <mesh>
+      <boxGeometry args={[1, 1, 1]} />
+      <meshStandardMaterial color="#173F35" />
+    </mesh>
+  );
+}
+
+class ModelErrorBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    return this.state.hasError ? this.props.fallback : this.props.children;
+  }
+}
 
 const LazyLabCanvas = lazy(async () => {
   const [{ Canvas }, { OrbitControls, useGLTF }] = await Promise.all([
@@ -29,7 +49,9 @@ const LazyLabCanvas = lazy(async () => {
     import('@react-three/drei'),
   ]);
   function LibraryModel({ category }: { category: ModelCategory }) {
-    const { scene } = useGLTF(MODEL_LIBRARY[category]);
+    const { scene } = useGLTF(MODEL_LIBRARY[category], true, true, (loader) => {
+      loader.setCrossOrigin('anonymous');
+    });
     return <primitive object={scene} scale={1.5} />;
   }
   return {
@@ -38,9 +60,11 @@ const LazyLabCanvas = lazy(async () => {
         <Canvas dpr={[1, 1.5]} camera={{ position: [3.3, 2.6, 4.4], fov: 42 }}>
           <ambientLight intensity={1.2} />
           <directionalLight position={[4, 6, 5]} intensity={1.8} />
-          <Suspense fallback={null}>
-            <LibraryModel category={category} />
-          </Suspense>
+          <ModelErrorBoundary fallback={<FallbackBox />}>
+            <Suspense fallback={null}>
+              <LibraryModel category={category} />
+            </Suspense>
+          </ModelErrorBoundary>
           <OrbitControls autoRotate />
         </Canvas>
       );
@@ -77,7 +101,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
   const [dynamicTools, setDynamicTools] = useState<string[]>([]);
   const [toolsLoading, setToolsLoading] = useState(false);
   const [toolsError, setToolsError] = useState('');
-  const [modelCategory, setModelCategory] = useState<ModelCategory>('general');
+  const [modelCategory, setModelCategory] = useState<ModelCategory>('default');
   const [selectedTool, setSelectedTool] = useState<string | null>(null);
   const [placedTools, setPlacedTools] = useState<PlacedTool[]>([]);
   const [draggingTool, setDraggingTool] = useState<string | null>(null);
@@ -127,7 +151,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
       setToolsLoading(true);
       setToolsError('');
       setDynamicTools([]);
-      setModelCategory('general');
+      setModelCategory('default');
       try {
         if (!supabase) throw new Error('اتصال المكتبة غير متاح حالياً.');
         const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
@@ -167,16 +191,16 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
           generatedTools.length !== 4 ||
           generatedTools.some((tool) => !tool) ||
           new Set(generatedTools).size !== 4 ||
-          !isModelCategory(category)
+          !isAICategory(category)
         ) throw new Error('لم يتم استلام أدوات أو فئة نموذج صالحة.');
         if (active) {
           setDynamicTools(generatedTools);
-          setModelCategory(category);
+          setModelCategory(getModelCategory(category));
         }
       } catch (error) {
         if (active) {
           setDynamicTools([]);
-          setModelCategory('general');
+          setModelCategory('default');
           setToolsError(error instanceof Error ? error.message : 'تعذر تجهيز أدوات المختبر.');
         }
       } finally {
@@ -362,9 +386,11 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
                     <button type="button" className="vlab-viewport-close" onClick={() => setViewportOpen(false)} aria-label="إغلاق نافذة المنظور ثلاثي الأبعاد" title="إغلاق المنظور">
                       <X size={15} />
                     </button>
-                    <Suspense fallback={null}>
-                      <LazyLabCanvas category={modelCategory} />
-                    </Suspense>
+                    <ModelErrorBoundary key={modelCategory} fallback={null}>
+                      <Suspense fallback={null}>
+                        <LazyLabCanvas category={modelCategory} />
+                      </Suspense>
+                    </ModelErrorBoundary>
                     <div className="vlab-viewport-corner">K · LAB <span>01</span></div>
                   </div>
                 </section>
