@@ -1282,6 +1282,7 @@ function QuizScreen() {
   const [submitted, setSubmitted] = useState(false);
   const [score, setScore] = useState(0);
   const quizPath = `${location.pathname}${location.search}${location.hash}`;
+  const mapPath = routeState?.subjectId ? `/map/${routeState.subjectId}` : routeState?.from ?? '/';
 
   useEffect(() => {
     if (submitted) return;
@@ -1438,8 +1439,24 @@ function QuizScreen() {
       </div>
       {submitted
         ? score < Math.ceil(questions.length * 0.6)
-          ? <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p className="quiz-result-failure">لم تجتز الاختبار. يرجى إعادة الدرس.</p><button className="modal-primary" onClick={() => navigate('/reels', { state: { ...(routeState ?? {}), quizScore: score } })}>إعادة الدرس</button></footer>
-          : <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p className="quiz-result-success">ألف مبروك! لقد اجتزت الاختبار بنجاح.</p><button className="modal-primary" onClick={() => navigate(routeState?.from ?? '/')}>العودة إلى المسار</button></footer>
+          ? <footer className="quiz-footer pb-24" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
+            <p className="quiz-result-failure !text-[#713C2F]">للأسف، لم تجتز الاختبار.</p>
+            <p>نتيجتك: {score}/{questions.length}</p>
+            <button
+              className="mt-4 mb-20 w-full rounded-xl bg-[#D6A84F] px-5 py-4 font-bold text-[#173F35]"
+              style={{ fontFamily: 'Cairo, sans-serif' }}
+              onClick={() => navigate('/reels', { state: { ...(routeState ?? {}), quizScore: score } })}
+            >أعد الدرس</button>
+          </footer>
+          : <footer className="quiz-footer pb-24" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
+            <p className="quiz-result-success !text-[#173F35]">تم النجاح! 🎉</p>
+            <p>نتيجتك: {score}/{questions.length}</p>
+            <button
+              className="mt-4 mb-20 w-full rounded-xl bg-[#173F35] px-5 py-4 font-bold text-white"
+              style={{ fontFamily: 'Cairo, sans-serif' }}
+              onClick={() => navigate(mapPath, { state: { ...(routeState ?? {}), initialAssessment: false, quizScore: score } })}
+            >انتقل للدرس الثاني</button>
+          </footer>
         : null}
     </>}
   </main>;
