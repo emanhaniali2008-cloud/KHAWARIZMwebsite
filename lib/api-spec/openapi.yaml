@@ -176,34 +176,6 @@ paths:
           description: Authentication required
         "502":
           description: Generation failed
-  /learning/lab-tools:
-    post:
-      operationId: generateLabTools
-      tags: [learning]
-      summary: Generate virtual lab tools and model shape
-      security:
-        - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/LabToolGenerationInput"
-      responses:
-        "200":
-          description: Generated tools and model shape
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LabToolGenerationResult"
-        "400":
-          description: Invalid request
-        "401":
-          description: Authentication required
-        "502":
-          description: Generation failed
-        "503":
-          description: Gemini temporarily unavailable
 components:
   securitySchemes:
     BearerAuth:
@@ -310,27 +282,6 @@ components:
           minItems: 1
           maxItems: 30
       required: [lessons]
-    LabToolGenerationInput:
-      type: object
-      properties:
-        lesson_text:
-          type: string
-          minLength: 1
-          maxLength: 100000
-      required: [lesson_text]
-    LabToolGenerationResult:
-      type: object
-      properties:
-        tools:
-          type: array
-          items: { type: string, minLength: 1, maxLength: 60 }
-          minItems: 4
-          maxItems: 4
-          uniqueItems: true
-        shape:
-          type: string
-          enum: [box, sphere, cylinder, torus]
-      required: [tools, shape]
     QuizQuestion:
       type: object
       properties:

@@ -152,27 +152,3 @@ export const GenerateLessonsResponse = zod.object({
 })
 
 
-/**
- * @summary Generate virtual lab tools and model shape
- */
-export const generateLabToolsBodyLessonTextMax = 100000;
-
-
-
-export const GenerateLabToolsBody = zod.object({
-  "lesson_text": zod.string().min(1).max(generateLabToolsBodyLessonTextMax)
-})
-
-export const generateLabToolsResponseToolsItemMax = 60;
-
-export const generateLabToolsResponseToolsMin = 4;
-export const generateLabToolsResponseToolsMax = 4;
-
-
-
-export const GenerateLabToolsResponse = zod.object({
-  "tools": zod.array(zod.string().min(1).max(generateLabToolsResponseToolsItemMax)).min(generateLabToolsResponseToolsMin).max(generateLabToolsResponseToolsMax),
-  "shape": zod.enum(['box', 'sphere', 'cylinder', 'torus'])
-})
-
-
