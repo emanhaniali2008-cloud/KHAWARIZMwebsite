@@ -1,13 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { DragEvent, FormEvent, KeyboardEvent } from 'react';
-import { ArrowLeft, Battery, Check, Lightbulb, Move3D, RotateCcw, Scissors, Settings, Sparkles, Wrench, X } from 'lucide-react';
+import { Canvas } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
+import { ArrowLeft, Battery, Check, FlaskConical, Lightbulb, Move3D, RotateCcw, Scissors, Sparkles, Wrench, X } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import './VirtualLabScreen.css';
 
-const Lab3DScene = lazy(() => import('./Lab3DScene'));
-
 type Subject = { id: string; title: string };
-type ModelShape = 'box' | 'sphere' | 'cylinder' | 'torus';
 type ToolKind = string;
 type PlacedTool = { id: number; kind: string };
 
@@ -15,16 +14,11 @@ type VirtualLabScreenProps = {
   onSimulationSuccess: (message: string) => void;
 };
 
-const FALLBACK_TOOLS = ['مشرط', 'مفك', 'سلك', 'بطارية'];
-
-const isModelShape = (shape: unknown): shape is ModelShape =>
-  shape === 'box' || shape === 'sphere' || shape === 'cylinder' || shape === 'torus';
-
 const toolIcon = (title: string) => {
   if (title.includes('بطارية')) return Battery;
   if (title.includes('مفك') || title.includes('مفتاح')) return Wrench;
   if (title.includes('مشرط')) return Scissors;
-  return Settings;
+  return FlaskConical;
 };
 
 const toolToneClass = (title: string) => {
@@ -40,14 +34,15 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
   const [phase, setPhase] = useState<'subjects' | 'topic' | 'workbench'>('subjects');
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
   const [topic, setTopic] = useState('');
-  const [dynamicTools, setDynamicTools] = useState<string[]>(FALLBACK_TOOLS);
-  const [modelShape, setModelShape] = useState<ModelShape>('box');
+  const [dynamicTools, setDynamicTools] = useState<string[]>([]);
   const [toolsLoading, setToolsLoading] = useState(false);
+  const [toolsError, setToolsError] = useState('');
   const [selectedTool, setSelectedTool] = useState<string | null>(null);
   const [placedTools, setPlacedTools] = useState<PlacedTool[]>([]);
   const [draggingTool, setDraggingTool] = useState<string | null>(null);
   const [nextToolId, setNextToolId] = useState(1);
   const [viewportOpen, setViewportOpen] = useState(true);
+  const selectedSubjectId = selectedSubject?.id;
 
   useEffect(() => {
     let active = true;
@@ -84,6 +79,66 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (!selectedSubjectId) return;
+    let active = true;
+    const loadDynamicTools = async () => {
+      setToolsLoading(true);
+      setToolsError('');
+      setDynamicTools([]);
+      try {
+        if (!supabase) throw new Error('اتصال المكتبة غير متاح حالياً.');
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (!sessionData.session) throw new Error('تسجيل الدخول مطلوب.');
+        const { data: document, error: documentError } = await supabase
+          .from('documents')
+          .select('extracted_text')
+          .eq('id', selectedSubjectId)
+          .eq('user_id', sessionData.session.user.id)
+          .maybeSingle();
+        if (documentError) throw documentError;
+        const lessonText = document?.extracted_text?.trim() ?? '';
+        if (!lessonText) throw new Error('لا يوجد نص تعليمي لتجهيز أدوات المختبر.');
+
+        const response = await fetch('/api/learning/lab-tools', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${sessionData.session.access_token}`,
+          },
+          body: JSON.stringify({ lesson_text: lessonText }),
+        });
+        const payload = await response.json() as unknown;
+        const payloadRecord = payload && typeof payload === 'object' && !Array.isArray(payload)
+          ? payload as Record<string, unknown>
+          : {};
+        if (!response.ok) {
+          throw new Error(typeof payloadRecord.error === 'string' ? payloadRecord.error : 'تعذر تجهيز أدوات المختبر.');
+        }
+        const toolsResult = Array.isArray(payload) ? payload : payloadRecord.tools;
+        const generatedTools = Array.isArray(toolsResult)
+          ? toolsResult.map((tool) => typeof tool === 'string' ? tool.trim() : '')
+          : [];
+        if (
+          generatedTools.length !== 4 ||
+          generatedTools.some((tool) => !tool) ||
+          new Set(generatedTools).size !== 4
+        ) throw new Error('لم يتم استلام أربع أدوات صالحة.');
+        if (active) setDynamicTools(generatedTools);
+      } catch (error) {
+        if (active) {
+          setDynamicTools([]);
+          setToolsError(error instanceof Error ? error.message : 'تعذر تجهيز أدوات المختبر.');
+        }
+      } finally {
+        if (active) setToolsLoading(false);
+      }
+    };
+    void loadDynamicTools();
+    return () => { active = false; };
+  }, [selectedSubjectId]);
+
   const placeTool = (kind: ToolKind) => {
     setPlacedTools((current) => [...current, { id: nextToolId, kind }]);
     setNextToolId((current) => current + 1);
@@ -104,55 +159,9 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
     }
   };
 
-  const beginTopic = async (event: FormEvent<HTMLFormElement>) => {
+  const beginTopic = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedSubject || !topic.trim() || toolsLoading) return;
-    setToolsLoading(true);
-    setDynamicTools(FALLBACK_TOOLS);
-    setModelShape('box');
-    try {
-      if (!supabase) throw new Error('اتصال المكتبة غير متاح حالياً.');
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError) throw sessionError;
-      if (!sessionData.session) throw new Error('تسجيل الدخول مطلوب.');
-      const { data: document, error: documentError } = await supabase
-        .from('documents')
-        .select('extracted_text')
-        .eq('id', selectedSubject.id)
-        .eq('user_id', sessionData.session.user.id)
-        .maybeSingle();
-      if (documentError) throw documentError;
-      const lessonText = document?.extracted_text?.trim() ?? '';
-      if (lessonText) {
-        const response = await fetch('/api/learning/lab-tools', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${sessionData.session.access_token}`,
-          },
-          body: JSON.stringify({ lesson_text: lessonText }),
-        });
-        const payload = await response.json() as { tools?: unknown; shape?: unknown; error?: string };
-        if (!response.ok) throw new Error(payload.error || 'تعذر تجهيز أدوات المختبر.');
-        const generatedTools = Array.isArray(payload.tools)
-          ? payload.tools.map((tool) => typeof tool === 'string' ? tool.trim() : '')
-          : [];
-        if (
-          generatedTools.length !== 4 ||
-          generatedTools.some((tool) => !tool) ||
-          new Set(generatedTools).size !== 4 ||
-          !isModelShape(payload.shape)
-        ) throw new Error('استجابة أدوات المختبر غير صالحة.');
-        setDynamicTools(generatedTools);
-        setModelShape(payload.shape);
-      }
-    } catch {
-      setDynamicTools(FALLBACK_TOOLS);
-      setModelShape('box');
-    } finally {
-      setToolsLoading(false);
-      setPhase('workbench');
-    }
+    if (selectedSubject && topic.trim() && !toolsLoading) setPhase('workbench');
   };
 
   const resetWorkbench = () => {
@@ -214,7 +223,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
 
         {phase === 'topic' && (
         <section className="vlab-topic-panel" aria-labelledby="topic-heading">
-          <button type="button" className="vlab-back" onClick={() => setPhase('subjects')}>
+          <button type="button" className="vlab-back" onClick={() => { setPhase('subjects'); setSelectedSubject(null); }}>
             <ArrowLeft size={16} /> العودة للمواد
           </button>
           <div className="vlab-topic-art" aria-hidden="true">
@@ -261,6 +270,8 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
             <aside className="vlab-parts-bin" aria-label="صندوق الأدوات">
                   <div className="vlab-bin-heading"><span>صندوق الأدوات</span><small>{dynamicTools.length} أدوات</small></div>
               <p className="vlab-bin-hint">اسحب الأداة أو اخترها للمساحة</p>
+              {toolsLoading && <p className="vlab-bin-hint" role="status">جارٍ تجهيز الأدوات...</p>}
+              {toolsError && <p className="vlab-bin-hint" role="alert">{toolsError}</p>}
               <div className="vlab-parts-list">
                 {dynamicTools.map((tool, index) => {
                   const Icon = toolIcon(tool);
@@ -303,9 +314,15 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
                     <button type="button" className="vlab-viewport-close" onClick={() => setViewportOpen(false)} aria-label="إغلاق نافذة المنظور ثلاثي الأبعاد" title="إغلاق المنظور">
                       <X size={15} />
                     </button>
-                    <Suspense fallback={<div className="vlab-canvas-fallback" aria-busy="true" data-testid="status-3d-loading">جارٍ تجهيز المنظور ثلاثي الأبعاد</div>}>
-                      <Lab3DScene shape={modelShape} />
-                    </Suspense>
+                    <Canvas dpr={[1, 1.5]} camera={{ position: [3.3, 2.6, 4.4], fov: 42 }}>
+                      <ambientLight intensity={1.2} />
+                      <directionalLight position={[4, 6, 5]} intensity={1.8} />
+                      <mesh>
+                        <boxGeometry args={[1, 1, 1]} />
+                        <meshStandardMaterial color="#173F35" />
+                      </mesh>
+                      <OrbitControls autoRotate />
+                    </Canvas>
                     <div className="vlab-viewport-corner">K · LAB <span>01</span></div>
                   </div>
                 </section>
