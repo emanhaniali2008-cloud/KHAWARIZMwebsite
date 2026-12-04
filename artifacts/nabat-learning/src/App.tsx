@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, Heart, Library,
+  Atom, Award, BookOpen, Bookmark, CheckCircle2, ChevronLeft, CircleHelp, Edit3, FlaskConical, Heart, Library,
   MessageSquare, MoreHorizontal, Palette, Pencil, Plus, Send, Sparkles, User,
   Eraser, Highlighter, Lock, Trash2, Type, Volume2, X, type LucideIcon,
 } from 'lucide-react';
@@ -10,6 +10,7 @@ import logo from '../../../attached_assets/IMG-20261125-WA0032_1795724578061.jpg
 import loginBackground from '../../../attached_assets/0_file_0000000005c48211af24b7fffbd27438_1796145686413.png';
 import supabase from '@/lib/supabase.js';
 import CustomModal from './components/CustomModal';
+import VirtualLabScreen from './components/VirtualLabScreen';
 
 type ChatMessage = { role: 'assistant' | 'user'; text: string; time: string };
 type TutorDocument = { id: string; title: string; extracted_text: string | null };
@@ -160,6 +161,7 @@ function requestMapLessons(subjectId: string, text: string, accessToken: string)
 
 const navigation: { label: string; route: string; icon: LucideIcon; key: string }[] = [
   { label: 'المكتبة', route: '/', icon: Library, key: 'library' },
+  { label: 'المختبر الافتراضي', route: '/lab', icon: FlaskConical, key: 'lab' },
   { label: 'السبورة', route: '/whiteboard', icon: Edit3, key: 'whiteboard' },
   { label: 'المساعد', route: '/tutor', icon: MessageSquare, key: 'tutor' },
   { label: 'ملفي', route: '/profile', icon: User, key: 'profile' },
@@ -3008,6 +3010,7 @@ function App() {
       <div className="app-shell" key={session.user.id}>
         <Routes>
           <Route path="/" element={<LibraryScreen />} />
+          <Route path="/lab" element={<VirtualLabScreen onSimulationSuccess={showCustomModal} />} />
           <Route path="/map/:subjectId" element={<MapScreen />} />
           <Route path="/reels" element={<ReelsScreen />} />
           <Route path="/quiz" element={<QuizScreen />} />

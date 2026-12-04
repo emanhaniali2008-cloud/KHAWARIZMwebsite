@@ -162,7 +162,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .modal-primary { width:100%; display:flex; justify-content:space-between; align-items:center; border:0; border-radius:15px; background:var(--forest); color:var(--ivory); padding:12px 15px; font-size:13px; font-weight:700; }
 .modal-primary:disabled { background:#d9d6c9; color:#888c7f; cursor:not-allowed; }
 
-.bottom-nav { position:fixed; z-index:10; bottom:0; left:50%; transform:translateX(-50%); width:min(100%,520px); min-height:78px; padding:9px 12px max(10px,env(safe-area-inset-bottom)); display:grid; grid-template-columns:repeat(4,1fr); background:rgba(250,248,241,.96); border-top:1px solid #e4ddcf; backdrop-filter:blur(18px); }
+.bottom-nav { position:fixed; z-index:10; bottom:0; left:50%; transform:translateX(-50%); width:min(100%,520px); min-height:78px; padding:9px 12px max(10px,env(safe-area-inset-bottom)); display:grid; grid-template-columns:repeat(5,1fr); background:rgba(250,248,241,.96); border-top:1px solid #e4ddcf; backdrop-filter:blur(18px); }
 .nav-item { text-decoration:none; color:#93998c; display:flex; align-items:center; justify-content:flex-end; flex-direction:column; gap:2px; font-size:9px; font-weight:700; position:relative; transition:color .2s; }
 .nav-item svg { width:21px; height:21px; stroke-width:1.8; }
 .nav-item.active { color:var(--forest); }
