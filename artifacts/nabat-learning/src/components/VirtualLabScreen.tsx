@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useState } from 'react';
 import type { DragEvent, FormEvent, KeyboardEvent, ReactNode } from 'react';
-import { ArrowLeft, Battery, Check, FlaskConical, Keyboard, Lightbulb, Move3D, RotateCcw, Scissors, Sparkles, Wrench, X } from 'lucide-react';
+import { ArrowLeft, Battery, Check, CircuitBoard, Cpu, FlaskConical, HardDrive, Keyboard, Lightbulb, MemoryStick, Move3D, RotateCcw, Scissors, Sparkles, Wrench, X } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import './VirtualLabScreen.css';
 
@@ -22,10 +22,53 @@ const isAICategory = (value: unknown): value is AICategory =>
 const getModelCategory = (category: AICategory): ModelCategory =>
   category === 'medical' || category === 'engineering' || category === 'computer_science' ? category : 'default';
 
+const getCategorySearchQuery = (category: AICategory) => ({
+  medical: 'heart',
+  engineering: 'gear',
+  computer_science: 'motherboard cpu',
+  chemistry: 'flask',
+  physics: 'atom',
+  biology: 'cell',
+  astronomy: 'planet',
+  general: 'box',
+})[category];
+
+function findGlbUrl(value: unknown): string | null {
+  if (typeof value === 'string') return /\.glb(?:[?#]|$)/i.test(value) ? value : null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findGlbUrl(item);
+      if (found) return found;
+    }
+  } else if (value && typeof value === 'object') {
+    for (const item of Object.values(value as Record<string, unknown>)) {
+      const found = findGlbUrl(item);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+async function fetch3DModel(query: string): Promise<string | null> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(`https://api.poly.pizza/v1.1/search?q=${encodeURIComponent(query)}`, {
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    return findGlbUrl(await response.json());
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 function FallbackBox() {
   return (
     <mesh>
-      <boxGeometry args={[1, 1, 1]} />
+      <boxGeometry args={[2, 2, 2]} />
       <meshStandardMaterial color="#173F35" />
     </mesh>
   );
@@ -48,21 +91,21 @@ const LazyLabCanvas = lazy(async () => {
     import('@react-three/fiber'),
     import('@react-three/drei'),
   ]);
-  function LibraryModel({ category }: { category: ModelCategory }) {
-    const { scene } = useGLTF(MODEL_LIBRARY[category], true, true, (loader) => {
+  function LibraryModel({ url }: { url: string }) {
+    const { scene } = useGLTF(url, true, true, (loader) => {
       loader.setCrossOrigin('anonymous');
     });
-    return <primitive object={scene} scale={1.5} />;
+    return <primitive object={scene} scale={3} position={[0, -1, 0]} />;
   }
   return {
-    default: function LabCanvas({ category }: { category: ModelCategory }) {
+    default: function LabCanvas({ url }: { url: string }) {
       return (
-        <Canvas dpr={[1, 1.5]} camera={{ position: [3.3, 2.6, 4.4], fov: 42 }}>
+        <Canvas dpr={[1, 1.5]} camera={{ position: [0, 0, 5], fov: 50 }}>
           <ambientLight intensity={1.2} />
           <directionalLight position={[4, 6, 5]} intensity={1.8} />
           <ModelErrorBoundary fallback={<FallbackBox />}>
-            <Suspense fallback={null}>
-              <LibraryModel category={category} />
+            <Suspense fallback={<FallbackBox />}>
+              <LibraryModel url={url} />
             </Suspense>
           </ModelErrorBoundary>
           <OrbitControls autoRotate />
@@ -79,6 +122,10 @@ type VirtualLabScreenProps = {
 const getToolIcon = (title: string) => {
   const normalized = title.toLowerCase();
   if (normalized.includes('حاسوب') || normalized.includes('كمبيوتر') || normalized.includes('keyboard') || normalized.includes('لوحة مفاتيح')) return Keyboard;
+  if (normalized.includes('لوحة الأم') || normalized.includes('motherboard')) return CircuitBoard;
+  if (normalized.includes('المعالجة') || normalized.includes('cpu')) return Cpu;
+  if (normalized.includes('ذاكرة') || normalized.includes('memory')) return MemoryStick;
+  if (normalized.includes('قرص') || normalized.includes('hard drive')) return HardDrive;
   if (title.includes('بطارية')) return Battery;
   if (title.includes('مفك') || title.includes('مفتاح')) return Wrench;
   if (title.includes('مشرط')) return Scissors;
@@ -101,7 +148,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
   const [dynamicTools, setDynamicTools] = useState<string[]>([]);
   const [toolsLoading, setToolsLoading] = useState(false);
   const [toolsError, setToolsError] = useState('');
-  const [modelCategory, setModelCategory] = useState<ModelCategory>('default');
+  const [modelUrl, setModelUrl] = useState<string>(MODEL_LIBRARY.default);
   const [selectedTool, setSelectedTool] = useState<string | null>(null);
   const [placedTools, setPlacedTools] = useState<PlacedTool[]>([]);
   const [draggingTool, setDraggingTool] = useState<string | null>(null);
@@ -151,7 +198,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
       setToolsLoading(true);
       setToolsError('');
       setDynamicTools([]);
-      setModelCategory('default');
+      setModelUrl(MODEL_LIBRARY.default);
       try {
         if (!supabase) throw new Error('اتصال المكتبة غير متاح حالياً.');
         const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
@@ -195,12 +242,20 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
         ) throw new Error('لم يتم استلام أدوات أو فئة نموذج صالحة.');
         if (active) {
           setDynamicTools(generatedTools);
-          setModelCategory(getModelCategory(category));
+          const fallbackUrl = MODEL_LIBRARY[getModelCategory(category)];
+          setModelUrl(fallbackUrl);
+          const requestedQuery = payloadRecord.search_query;
+          const searchQuery = typeof requestedQuery === 'string' && requestedQuery.trim()
+            ? requestedQuery.trim()
+            : getCategorySearchQuery(category);
+          void fetch3DModel(searchQuery).then((polyPizzaUrl) => {
+            if (active && polyPizzaUrl) setModelUrl(polyPizzaUrl);
+          });
         }
       } catch (error) {
         if (active) {
           setDynamicTools([]);
-          setModelCategory('default');
+          setModelUrl(MODEL_LIBRARY.default);
           setToolsError(error instanceof Error ? error.message : 'تعذر تجهيز أدوات المختبر.');
         }
       } finally {
@@ -386,9 +441,9 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
                     <button type="button" className="vlab-viewport-close" onClick={() => setViewportOpen(false)} aria-label="إغلاق نافذة المنظور ثلاثي الأبعاد" title="إغلاق المنظور">
                       <X size={15} />
                     </button>
-                    <ModelErrorBoundary key={modelCategory} fallback={null}>
+                    <ModelErrorBoundary key={modelUrl} fallback={null}>
                       <Suspense fallback={null}>
-                        <LazyLabCanvas category={modelCategory} />
+                        <LazyLabCanvas url={modelUrl} />
                       </Suspense>
                     </ModelErrorBoundary>
                     <div className="vlab-viewport-corner">K · LAB <span>01</span></div>
