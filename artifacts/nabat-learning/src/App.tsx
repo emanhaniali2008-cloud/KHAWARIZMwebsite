@@ -1428,12 +1428,19 @@ function QuizScreen() {
           })}</div>
           {submitted && <p className="quiz-explanation">{question.explanation}</p>}
         </section>)}
+        {!submitted && <button
+          className="mt-6 mb-20 w-full rounded-xl bg-[#173F35] px-5 py-4 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={busy || Object.keys(answers).length !== questions.length}
+          onClick={submitQuiz}
+        >
+          {busy ? 'جارٍ حفظ التقدم...' : 'إنهاء الاختبار وإظهار النتيجة'}
+        </button>}
       </div>
       {submitted
         ? score < Math.ceil(questions.length * 0.6)
           ? <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p className="quiz-result-failure">لم تجتز الاختبار. يرجى إعادة الدرس.</p><button className="modal-primary" onClick={() => navigate('/reels', { state: { ...(routeState ?? {}), quizScore: score } })}>إعادة الدرس</button></footer>
           : <footer className="quiz-footer"><p>نتيجتك: {score}/{questions.length}</p><p className="quiz-result-success">ألف مبروك! لقد اجتزت الاختبار بنجاح.</p><button className="modal-primary" onClick={() => navigate(routeState?.from ?? '/')}>العودة إلى المسار</button></footer>
-        : <footer className="quiz-footer"><button className="modal-primary" disabled={busy || Object.keys(answers).length !== questions.length} onClick={submitQuiz}>{busy ? 'جارٍ حفظ التقدم...' : isInitialAssessment ? 'متابعة إلى الدرس' : 'إرسال الإجابات وإكمال الدرس'}</button></footer>}
+        : null}
     </>}
   </main>;
 }
