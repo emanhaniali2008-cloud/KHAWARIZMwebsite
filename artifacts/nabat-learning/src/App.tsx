@@ -1158,9 +1158,13 @@ function ReelsScreen() {
         const keywordPositions = scene.mind_map_keywords.length === 3
           ? [{ x: 50, y: 11 }, { x: 84, y: 78 }, { x: 16, y: 78 }]
           : [{ x: 50, y: 10 }, { x: 85, y: 50 }, { x: 50, y: 90 }, { x: 15, y: 50 }];
+        const isLastActiveScene = index === scenes.length - 1 && activeScene === index;
         return <section className="reel-slide" key={scene.scene}>
         <div className="reel-art">
-          <div className="flex h-full w-full flex-col justify-between" style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
+          <div className="flex h-full w-full flex-col items-center justify-end" style={{
+            position: 'absolute', inset: 0, zIndex: 1, boxSizing: 'border-box',
+            paddingBottom: isLastActiveScene ? 112 : 0,
+          }}>
             <div className="flex min-h-0 flex-1 items-center justify-center px-4 pt-12">
               <div className="mind-map-canvas" role="group" aria-label="خريطة ذهنية تفاعلية" style={{
                 position: 'relative', zIndex: 1, width: 'min(88vw, 360px, 52vh)', aspectRatio: '1', flex: '0 0 auto',
@@ -1222,7 +1226,7 @@ function ReelsScreen() {
                 })}
               </div>
             </div>
-            <div className="reel-content bg-gradient-to-t from-black/80 to-transparent px-6 pb-20 pt-4 text-center leading-relaxed text-white" style={{
+            <div className={`reel-content bg-gradient-to-t from-black/80 to-transparent px-6 pt-4 text-center leading-relaxed text-white ${isLastActiveScene ? 'pb-20' : 'pb-6'}`} style={{
               position: 'relative', top: 'auto', right: 'auto', bottom: 'auto', left: 'auto', zIndex: 2,
               width: '100%', maxHeight: '40%', flexShrink: 0, boxSizing: 'border-box', overflowY: 'auto',
               marginTop: 'auto', textAlign: 'center', color: '#F5F0E6',
@@ -1230,6 +1234,9 @@ function ReelsScreen() {
               <span className="reel-tag">{routeState?.lessonTitle || 'لحظة تعلّم'} · المشهد {index + 1}</span>
               <h1>{scene.text_on_screen}</h1><p>{scene.narration}</p>
             </div>
+            {isLastActiveScene && <button className="finish-lesson-button" onClick={() => navigate('/quiz', {
+              state: { ...(routeState ?? {}), initialAssessment: false },
+            })}>إنهاء الدرس وبدء الاختبار</button>}
           </div>
         </div>
         <div className="reel-top"><button className="icon-button" aria-label={playing ? 'إيقاف الصوت' : 'تشغيل الصوت'} data-testid={`button-reel-speech-top-${scene.scene}`} onClick={() => togglePlayback(scene.narration)}><Volume2 size={19} /></button><div className="brand"><img src={logo} alt="" className="brand-mark" /><span className="brand-name">لحظة تعلّم</span></div></div>
@@ -1240,7 +1247,6 @@ function ReelsScreen() {
           <button className="reel-action" onClick={() => togglePlayback(scene.narration)} aria-label={playing ? 'إيقاف الصوت' : 'تشغيل الصوت'} data-testid={`button-reel-speech-${scene.scene}`}><Volume2 /><span>{playing ? 'إيقاف' : 'الصوت'}</span></button>
         </aside>
         <div className="reel-progress" aria-label="تقدم المشهد"><span style={{ width: `${index === activeScene ? progress : index < activeScene ? 100 : 0}%` }} /></div>
-        {index === scenes.length - 1 && activeScene === index && <button className="finish-lesson-button" onClick={() => navigate('/quiz', { state: routeState })}>إنهاء الدرس</button>}
         {index === activeScene && <p className="text-xs text-gray-300 opacity-70 text-center pb-4 reel-trial-note" style={{ position: 'absolute', right: 12, bottom: 0, left: 12 }}>ملاحظة: هذه نسخة تجريبية. هناك خلل في الصوت حالياً، ولم نتمكن من توليد فيديو حقيقي، ولكن تمت محاكاة الريلز باستخدام الصور والنصوص.</p>}
       </section>;
       })}

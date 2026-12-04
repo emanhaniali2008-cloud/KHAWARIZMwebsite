@@ -182,7 +182,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .checkpoint-options { display:grid; gap:8px; margin-top:14px; }
 .checkpoint-options button { border:1px solid #e1d7c5; border-radius:13px; padding:11px; background:#fffdf7; color:var(--forest); text-align:right; }
 .checkpoint-error { color:#a6423e !important; margin:12px 0 0 !important; }
-.finish-lesson-button { position:absolute; z-index:4; right:22px; bottom:28px; left:22px; border:0; border-radius:16px; padding:13px 16px; background:var(--gold); color:var(--forest); font-weight:800; }
+.finish-lesson-button { flex:0 0 auto; align-self:center; width:min(72%,420px); margin:0 0 8px; border:1px solid var(--gold); border-radius:16px; padding:13px 16px; background:var(--forest); color:var(--gold); font-weight:800; box-shadow:0 8px 22px rgba(0,0,0,.24); }
 .reel-art { position:absolute; inset:0; background:radial-gradient(ellipse at 48% 44%,rgba(228,186,112,.48),transparent 10%),radial-gradient(ellipse at 48% 44%,rgba(181,131,69,.12) 0 17%,transparent 18%),linear-gradient(160deg,#50634e 0%,#263d35 42%,#122821 100%); }
 .reel-art:before { content:''; position:absolute; inset:0; opacity:.44; background:radial-gradient(ellipse at 10% 8%,#c4c993 0 1%,transparent 8%),radial-gradient(ellipse at 90% 24%,#a4b17b 0 1%,transparent 12%),radial-gradient(ellipse at 5% 84%,#d4bb87 0 1%,transparent 13%),radial-gradient(ellipse at 92% 88%,#879f77 0 1%,transparent 12%); }
 .reel-center-play { position:absolute; z-index:1; left:50%; top:40%; transform:translate(-50%,-50%); width:68px; height:68px; border-radius:50%; border:1px solid rgba(255,255,255,.45); background:rgba(24,61,50,.28); color:var(--ivory); display:grid; place-items:center; backdrop-filter:blur(4px); }
