@@ -1,31 +1,36 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { DragEvent, FormEvent, KeyboardEvent } from 'react';
-import { ArrowLeft, Battery, Check, Crosshair, Lightbulb, Move3D, RotateCcw, Scissors, Sparkles, Wrench, X } from 'lucide-react';
+import { ArrowLeft, Battery, Check, Lightbulb, Move3D, RotateCcw, Scissors, Settings, Sparkles, Wrench, X } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import './VirtualLabScreen.css';
 
 const Lab3DScene = lazy(() => import('./Lab3DScene'));
 
 type Subject = { id: string; title: string };
-type ToolKind = 'scalpel' | 'wrench' | 'screwdriver' | 'battery';
-type PlacedTool = { id: number; kind: ToolKind };
+type ModelShape = 'box' | 'sphere' | 'cylinder' | 'torus';
+type ToolKind = string;
+type PlacedTool = { id: number; kind: string };
 
 type VirtualLabScreenProps = {
   onSimulationSuccess: (message: string) => void;
 };
 
-const tools: { kind: ToolKind; title: string; detail: string }[] = [
-  { kind: 'scalpel', title: 'مشرط', detail: 'أداة دقيقة' },
-  { kind: 'wrench', title: 'مفتاح ربط', detail: 'للفك والتركيب' },
-  { kind: 'screwdriver', title: 'مفك براغي', detail: 'ضبط الوصلات' },
-  { kind: 'battery', title: 'بطارية', detail: 'مصدر الطاقة' },
-];
+const FALLBACK_TOOLS = ['مشرط', 'مفك', 'سلك', 'بطارية'];
 
-const toolIcon = (kind: ToolKind) => {
-  if (kind === 'battery') return Battery;
-  if (kind === 'wrench') return Wrench;
-  if (kind === 'screwdriver') return Crosshair;
-  return Scissors;
+const isModelShape = (shape: unknown): shape is ModelShape =>
+  shape === 'box' || shape === 'sphere' || shape === 'cylinder' || shape === 'torus';
+
+const toolIcon = (title: string) => {
+  if (title.includes('بطارية')) return Battery;
+  if (title.includes('مفك') || title.includes('مفتاح')) return Wrench;
+  if (title.includes('مشرط')) return Scissors;
+  return Settings;
+};
+
+const toolToneClass = (title: string) => {
+  if (title.includes('بطارية')) return 'vlab-part-battery';
+  if (title.includes('مفك') || title.includes('مفتاح')) return 'vlab-part-wrench';
+  return '';
 };
 
 export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScreenProps) {
@@ -35,9 +40,12 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
   const [phase, setPhase] = useState<'subjects' | 'topic' | 'workbench'>('subjects');
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
   const [topic, setTopic] = useState('');
-  const [selectedTool, setSelectedTool] = useState<ToolKind | null>(null);
+  const [dynamicTools, setDynamicTools] = useState<string[]>(FALLBACK_TOOLS);
+  const [modelShape, setModelShape] = useState<ModelShape>('box');
+  const [toolsLoading, setToolsLoading] = useState(false);
+  const [selectedTool, setSelectedTool] = useState<string | null>(null);
   const [placedTools, setPlacedTools] = useState<PlacedTool[]>([]);
-  const [draggingTool, setDraggingTool] = useState<ToolKind | null>(null);
+  const [draggingTool, setDraggingTool] = useState<string | null>(null);
   const [nextToolId, setNextToolId] = useState(1);
   const [viewportOpen, setViewportOpen] = useState(true);
 
@@ -60,7 +68,10 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
         .is('subject_id', null)
         .order('created_at', { ascending: false });
       if (error) throw error;
-      if (active) setSubjects((data ?? []).map((row) => ({ id: String(row.id), title: row.title || 'مادة بلا عنوان' })));
+      if (active) setSubjects((data ?? []).map((row) => ({
+        id: String(row.id),
+        title: row.title || 'مادة بلا عنوان',
+      })));
     };
     loadSubjects()
       .catch((error: unknown) => {
@@ -83,7 +94,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     const kind = event.dataTransfer.getData('text/virtual-lab-tool') as ToolKind || draggingTool;
-    if (kind && tools.some((tool) => tool.kind === kind)) placeTool(kind);
+    if (kind && dynamicTools.includes(kind)) placeTool(kind);
   };
 
   const handleWorkbenchKey = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -93,9 +104,55 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
     }
   };
 
-  const beginTopic = (event: FormEvent<HTMLFormElement>) => {
+  const beginTopic = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (selectedSubject && topic.trim()) setPhase('workbench');
+    if (!selectedSubject || !topic.trim() || toolsLoading) return;
+    setToolsLoading(true);
+    setDynamicTools(FALLBACK_TOOLS);
+    setModelShape('box');
+    try {
+      if (!supabase) throw new Error('اتصال المكتبة غير متاح حالياً.');
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session) throw new Error('تسجيل الدخول مطلوب.');
+      const { data: document, error: documentError } = await supabase
+        .from('documents')
+        .select('extracted_text')
+        .eq('id', selectedSubject.id)
+        .eq('user_id', sessionData.session.user.id)
+        .maybeSingle();
+      if (documentError) throw documentError;
+      const lessonText = document?.extracted_text?.trim() ?? '';
+      if (lessonText) {
+        const response = await fetch('/api/learning/lab-tools', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${sessionData.session.access_token}`,
+          },
+          body: JSON.stringify({ lesson_text: lessonText }),
+        });
+        const payload = await response.json() as { tools?: unknown; shape?: unknown; error?: string };
+        if (!response.ok) throw new Error(payload.error || 'تعذر تجهيز أدوات المختبر.');
+        const generatedTools = Array.isArray(payload.tools)
+          ? payload.tools.map((tool) => typeof tool === 'string' ? tool.trim() : '')
+          : [];
+        if (
+          generatedTools.length !== 4 ||
+          generatedTools.some((tool) => !tool) ||
+          new Set(generatedTools).size !== 4 ||
+          !isModelShape(payload.shape)
+        ) throw new Error('استجابة أدوات المختبر غير صالحة.');
+        setDynamicTools(generatedTools);
+        setModelShape(payload.shape);
+      }
+    } catch {
+      setDynamicTools(FALLBACK_TOOLS);
+      setModelShape('box');
+    } finally {
+      setToolsLoading(false);
+      setPhase('workbench');
+    }
   };
 
   const resetWorkbench = () => {
@@ -155,7 +212,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
         </section>
       )}
 
-      {phase === 'topic' && (
+        {phase === 'topic' && (
         <section className="vlab-topic-panel" aria-labelledby="topic-heading">
           <button type="button" className="vlab-back" onClick={() => setPhase('subjects')}>
             <ArrowLeft size={16} /> العودة للمواد
@@ -180,8 +237,8 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
               required
               maxLength={90}
             />
-            <button type="submit" className="vlab-button vlab-button-primary" disabled={!topic.trim()}>
-              بدء <ArrowLeft size={17} />
+              <button type="submit" className="vlab-button vlab-button-primary" disabled={!topic.trim() || toolsLoading}>
+                {toolsLoading ? 'جاري تجهيز أدوات المختبر...' : 'بدء'} <ArrowLeft size={17} />
             </button>
           </form>
         </section>
@@ -202,30 +259,30 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
 
           <div className="vlab-lab-layout">
             <aside className="vlab-parts-bin" aria-label="صندوق الأدوات">
-              <div className="vlab-bin-heading"><span>صندوق الأدوات</span><small>٤ أدوات</small></div>
+                  <div className="vlab-bin-heading"><span>صندوق الأدوات</span><small>{dynamicTools.length} أدوات</small></div>
               <p className="vlab-bin-hint">اسحب الأداة أو اخترها للمساحة</p>
               <div className="vlab-parts-list">
-                {tools.map((tool) => {
-                  const Icon = toolIcon(tool.kind);
-                  const isPlaced = placedTools.some((placed) => placed.kind === tool.kind);
+                {dynamicTools.map((tool, index) => {
+                  const Icon = toolIcon(tool);
+                  const isPlaced = placedTools.some((placed) => placed.kind === tool);
                   return (
                     <button
                       type="button"
-                      key={tool.kind}
+                      key={`${tool}-${index}`}
                       draggable
                       onDragStart={(event) => {
-                        setDraggingTool(tool.kind);
+                        setDraggingTool(tool);
                         event.dataTransfer.effectAllowed = 'copy';
-                        event.dataTransfer.setData('text/virtual-lab-tool', tool.kind);
+                        event.dataTransfer.setData('text/virtual-lab-tool', tool);
                       }}
                       onDragEnd={() => setDraggingTool(null)}
-                      onClick={() => setSelectedTool((current) => current === tool.kind ? null : tool.kind)}
-                      className={`vlab-part-card ${selectedTool === tool.kind ? 'is-selected' : ''} ${isPlaced ? 'is-placed' : ''}`}
-                      aria-pressed={selectedTool === tool.kind}
-                      data-testid={`tool-${tool.kind}`}
+                      onClick={() => setSelectedTool((current) => current === tool ? null : tool)}
+                      className={`vlab-part-card ${selectedTool === tool ? 'is-selected' : ''} ${isPlaced ? 'is-placed' : ''}`}
+                      aria-pressed={selectedTool === tool}
+                      data-testid={`tool-${index}`}
                     >
-                      <span className={`vlab-part-icon vlab-part-${tool.kind}`}><Icon size={23} strokeWidth={1.8} /></span>
-                      <span className="vlab-part-copy"><strong>{tool.title}</strong><small>{isPlaced ? 'موجودة في مساحة العمل' : tool.detail}</small></span>
+                      <span className={`vlab-part-icon ${toolToneClass(tool)}`}><Icon size={23} strokeWidth={1.8} /></span>
+                      <span className="vlab-part-copy"><strong>{tool}</strong><small>{isPlaced ? 'موجودة في مساحة العمل' : `أداة ${index + 1}`}</small></span>
                       {isPlaced && <Check className="vlab-part-check" size={16} aria-label="تم وضعها" />}
                     </button>
                   );
@@ -247,7 +304,7 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
                       <X size={15} />
                     </button>
                     <Suspense fallback={<div className="vlab-canvas-fallback" aria-busy="true" data-testid="status-3d-loading">جارٍ تجهيز المنظور ثلاثي الأبعاد</div>}>
-                      <Lab3DScene />
+                      <Lab3DScene shape={modelShape} />
                     </Suspense>
                     <div className="vlab-viewport-corner">K · LAB <span>01</span></div>
                   </div>
@@ -274,28 +331,21 @@ export default function VirtualLabScreen({ onSimulationSuccess }: VirtualLabScre
                   onKeyDown={handleWorkbenchKey}
                   role="region"
                   tabIndex={0}
-                  aria-label={selectedTool ? `إضافة ${tools.find((tool) => tool.kind === selectedTool)?.title} إلى مساحة العمل` : 'اختر أداة ثم اضغط هنا لإضافتها'}
+                  aria-label={selectedTool ? `إضافة ${selectedTool} إلى مساحة العمل` : 'اختر أداة ثم اضغط هنا لإضافتها'}
                   data-testid="dropzone-tools"
                 >
-                  {placedTools.length === 0 ? (
-                    <div className="vlab-table-prompt" data-testid="status-workspace-empty">
-                      <span className="vlab-drop-mark"><ArrowLeft size={17} /></span>
-                      <strong>{selectedTool ? 'اضغط لإضافة الأداة المختارة' : 'مساحة العمل بانتظارك'}</strong>
-                      <span>اسحب الأدوات من الصندوق أو اخترها للمس</span>
-                    </div>
-                  ) : (
+                  {placedTools.length > 0 && (
                     <div className="vlab-placed-tools" data-testid="status-tools-placed" aria-live="polite">
                       {placedTools.map((placed) => {
-                        const tool = tools.find((item) => item.kind === placed.kind)!;
                         const Icon = toolIcon(placed.kind);
                         return (
-                          <div className={`vlab-placed-tool vlab-placed-${placed.kind}`} key={placed.id} data-testid={`placed-tool-${placed.id}`}>
+                          <div className="vlab-placed-tool" key={placed.id} data-testid={`placed-tool-${placed.id}`}>
                             <span className="vlab-placed-tool-icon"><Icon size={22} /></span>
-                            <span className="vlab-placed-tool-copy"><strong>{tool.title}</strong><small>جاهزة للاستخدام</small></span>
+                            <span className="vlab-placed-tool-copy"><strong>{placed.kind}</strong><small>جاهزة للاستخدام</small></span>
                             <button
                               type="button"
                               className="vlab-remove-tool"
-                              aria-label={`إزالة ${tool.title}`}
+                              aria-label={`إزالة ${placed.kind}`}
                               data-testid={`button-remove-tool-${placed.id}`}
                               onClick={(event) => {
                                 event.stopPropagation();

@@ -102,6 +102,35 @@ export interface LessonTitlesResult {
   lessons: string[];
 }
 
+export interface LabToolGenerationInput {
+  /**
+     * @minLength 1
+     * @maxLength 100000
+     */
+  lesson_text: string;
+}
+
+export type LabToolGenerationResultShape = typeof LabToolGenerationResultShape[keyof typeof LabToolGenerationResultShape];
+
+
+export const LabToolGenerationResultShape = {
+  box: 'box',
+  sphere: 'sphere',
+  cylinder: 'cylinder',
+  torus: 'torus',
+} as const;
+
+export interface LabToolGenerationResult {
+  /**
+     * @minItems 4
+     * @maxItems 4
+     * @items.minLength 1
+     * @items.maxLength 60
+     */
+  tools: string[];
+  shape: LabToolGenerationResultShape;
+}
+
 export interface QuizQuestion {
   /** @minLength 1 */
   question: string;

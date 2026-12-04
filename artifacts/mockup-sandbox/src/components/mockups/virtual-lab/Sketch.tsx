@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { DragEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowLeft, Battery, Check, Crosshair, Move3D, RotateCcw, Scissors, Sparkles, Wrench, X } from 'lucide-react';
+import { ArrowLeft, Battery, Check, Move3D, RotateCcw, Scissors, Settings, Sparkles, Wrench, X } from 'lucide-react';
 import './_group.css';
 import './Sketch.css';
 
@@ -11,15 +11,15 @@ type PlacedTool = { id: number; kind: ToolKind };
 
 const tools: { kind: ToolKind; title: string; detail: string }[] = [
   { kind: 'scalpel', title: 'مشرط', detail: 'أداة دقيقة' },
-  { kind: 'wrench', title: 'مفتاح ربط', detail: 'للفك والتركيب' },
-  { kind: 'screwdriver', title: 'مفك براغي', detail: 'ضبط الوصلات' },
+  { kind: 'wrench', title: 'مفك', detail: 'للبراغي' },
+  { kind: 'screwdriver', title: 'سلك', detail: 'للتوصيل' },
   { kind: 'battery', title: 'بطارية', detail: 'مصدر الطاقة' },
 ];
 
 const toolIcon = (kind: ToolKind) => {
   if (kind === 'battery') return Battery;
   if (kind === 'wrench') return Wrench;
-  if (kind === 'screwdriver') return Crosshair;
+  if (kind === 'screwdriver') return Settings;
   return Scissors;
 };
 
@@ -167,13 +167,7 @@ export function Sketch() {
                 aria-label={selectedTool ? `إضافة ${tools.find((tool) => tool.kind === selectedTool)?.title} إلى مساحة العمل` : 'اختر أداة ثم اضغط هنا لإضافتها'}
                 data-testid="dropzone-tools"
               >
-                {placedTools.length === 0 ? (
-                  <div className="vlab-table-prompt" data-testid="status-workspace-empty">
-                    <span className="vlab-drop-mark"><ArrowLeft size={17} /></span>
-                    <strong>{selectedTool ? 'اضغط لإضافة الأداة المختارة' : 'مساحة العمل بانتظارك'}</strong>
-                    <span>اسحب الأدوات من الصندوق أو اخترها للمس</span>
-                  </div>
-                ) : (
+                  {placedTools.length > 0 && (
                   <div className="vlab-placed-tools" data-testid="status-tools-placed" aria-live="polite">
                     {placedTools.map((placed) => {
                       const tool = tools.find((item) => item.kind === placed.kind)!;
